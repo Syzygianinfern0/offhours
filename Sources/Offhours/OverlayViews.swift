@@ -5,9 +5,8 @@ import SwiftUI
 struct OverlayBackground: View {
     var body: some View {
         ZStack {
-            Color.black.opacity(0.93)
-            RadialGradient(colors: [Color(red: 0.12, green: 0.14, blue: 0.22).opacity(0.9), .clear],
-                           center: .center, startRadius: 10, endRadius: 900)
+            LinearGradient(colors: [T.bgTop, T.bgBottom], startPoint: .top, endPoint: .bottom)
+            RadialGradient(colors: [T.glow.opacity(0.55), .clear], center: .center, startRadius: 10, endRadius: 900)
         }
         .ignoresSafeArea()
     }
@@ -19,9 +18,10 @@ struct Card<Content: View>: View {
         VStack(alignment: .leading, spacing: 22) { content }
             .padding(40)
             .frame(width: 620)
-            .background(RoundedRectangle(cornerRadius: 22).fill(Color(white: 0.11)))
-            .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.white.opacity(0.08)))
-            .foregroundStyle(.white)
+            .background(RoundedRectangle(cornerRadius: 22).fill(T.card))
+            .overlay(RoundedRectangle(cornerRadius: 22).stroke(T.text.opacity(0.08)))
+            .shadow(color: .black.opacity(0.25), radius: 30, y: 10)
+            .foregroundStyle(T.text)
     }
 }
 
@@ -37,8 +37,8 @@ struct BigButton: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
                 .background(RoundedRectangle(cornerRadius: 12)
-                    .fill(prominent ? Color(red: 0.35, green: 0.75, blue: 0.55) : Color.white.opacity(0.08)))
-                .foregroundStyle(prominent ? Color.black : Color.white.opacity(0.85))
+                    .fill(prominent ? T.accent : T.text.opacity(0.08)))
+                .foregroundStyle(prominent ? T.onAccent : T.text.opacity(0.85))
                 .opacity(enabled ? 1 : 0.35)
         }
         .buttonStyle(.plain)
@@ -51,7 +51,7 @@ struct SecondaryScreenView: View {
     var body: some View {
         ZStack {
             OverlayBackground()
-            Text("Offhours").font(.system(size: 15, weight: .medium)).foregroundStyle(.white.opacity(0.25))
+            Text("Offhours").font(.system(size: 15, weight: .medium)).foregroundStyle(T.text.opacity(0.25))
         }
     }
 }
@@ -86,11 +86,11 @@ struct GateView: View {
     // Cooldown: nothing to do but breathe (or leave).
     private func cooldown(until end: Date) -> some View {
         Card {
-            Text("Take a breath.").font(.system(size: 34, weight: .bold))
+            Text("Take a breath.").font(.system(size: 34, weight: .bold, design: T.titleDesign))
             Text("You've been on for \(Int(engine.sittingMinutes)) minutes this sitting. Before you decide to keep going, sit with it for a moment.\n\nIs this still what you want to be doing tonight?")
-                .font(.system(size: 17)).foregroundStyle(.white.opacity(0.75))
+                .font(.system(size: 17)).foregroundStyle(T.text.opacity(0.75))
                 .fixedSize(horizontal: false, vertical: true)
-            Text(Engine.fmt(end.timeIntervalSince(engine.now)))
+            Text({ let r = Int(end.timeIntervalSince(engine.now).rounded(.up)); return String(format: "%d:%02d", r / 60, r % 60) }())
                 .font(.system(size: 56, weight: .light, design: .rounded)).monospacedDigit()
                 .frame(maxWidth: .infinity)
             BigButton(title: "I'm done. Sleep the laptop") { engine.done() }
@@ -101,7 +101,7 @@ struct GateView: View {
     @ViewBuilder private var urgentLink: some View {
         if engine.urgentLeftToday > 0 {
             Button("Urgent… (\(engine.urgentLeftToday) left today)") { engine.urgentMode = true }
-                .buttonStyle(.plain).foregroundStyle(.orange.opacity(0.8)).font(.system(size: 13))
+                .buttonStyle(.plain).foregroundStyle(T.warn).font(.system(size: 13))
         }
     }
 
@@ -120,19 +120,19 @@ struct GateView: View {
     private var form: some View {
         Card {
             VStack(alignment: .leading, spacing: 6) {
-                Text(headline).font(.system(size: 15, weight: .medium)).foregroundStyle(.white.opacity(0.55))
+                Text(headline).font(.system(size: 15, weight: .medium)).foregroundStyle(T.text.opacity(0.55))
                 Text(engine.state.chain == 0 ? "What are you here to do?" : "What do you need more time for?")
-                    .font(.system(size: 32, weight: .bold))
+                    .font(.system(size: 32, weight: .bold, design: T.titleDesign))
             }
 
-            TextField("", text: $engine.draftTask, prompt: Text(placeholder).foregroundColor(.white.opacity(0.3)))
+            TextField("", text: $engine.draftTask, prompt: Text(placeholder).foregroundColor(T.text.opacity(0.3)))
                 .textFieldStyle(.plain)
                 .font(.system(size: 20))
                 .padding(14)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.07)))
+                .background(RoundedRectangle(cornerRadius: 10).fill(T.text.opacity(0.07)))
 
             VStack(alignment: .leading, spacing: 10) {
-                Text("For how long?").font(.system(size: 14, weight: .medium)).foregroundStyle(.white.opacity(0.6))
+                Text("For how long?").font(.system(size: 14, weight: .medium)).foregroundStyle(T.text.opacity(0.6))
                 HStack(spacing: 8) {
                     ForEach(chips, id: \.self) { m in chip(m < 60 ? "\(m) min" : "\(m / 60) hr", selected: engine.draftMinutes == m) { engine.draftMinutes = m } }
                     if maxM > 5 { chip("Custom", selected: engine.draftMinutes == -1) { engine.draftMinutes = -1 } }
@@ -144,7 +144,7 @@ struct GateView: View {
                 }
                 if engine.state.chain > 0 {
                     Text("Longest you can pick right now: \(maxM) min. It gets shorter each time you extend.")
-                        .font(.system(size: 13)).foregroundStyle(.white.opacity(0.45))
+                        .font(.system(size: 13)).foregroundStyle(T.text.opacity(0.45))
                 }
             }
 
@@ -155,7 +155,7 @@ struct GateView: View {
 
             HStack {
                 Button("Never mind, sleep the laptop") { engine.done() }
-                    .buttonStyle(.plain).foregroundStyle(.white.opacity(0.6))
+                    .buttonStyle(.plain).foregroundStyle(T.text.opacity(0.6))
                 Spacer()
                 urgentLink
             }
@@ -186,31 +186,31 @@ struct GateView: View {
         Button(action: action) {
             Text(label).font(.system(size: 15, weight: .medium))
                 .padding(.horizontal, 14).padding(.vertical, 9)
-                .background(Capsule().fill(selected ? Color.white : Color.white.opacity(0.08)))
-                .foregroundStyle(selected ? Color.black : Color.white)
+                .background(Capsule().fill(selected ? T.text : T.text.opacity(0.08)))
+                .foregroundStyle(selected ? T.card : T.text)
         }.buttonStyle(.plain)
     }
 
     // Urgent path: skips the cooldown, but you have to type it out and it's logged.
     private var urgent: some View {
         Card {
-            Text("Urgent").font(.system(size: 32, weight: .bold))
+            Text("Urgent").font(.system(size: 32, weight: .bold, design: T.titleDesign))
             Text("Skips the wait and gives you \(engine.config.urgentMinutes) minutes. It shows up in your weekly summary. \(engine.urgentLeftToday) left today.")
-                .font(.system(size: 15)).foregroundStyle(.white.opacity(0.7))
-            TextField("", text: $urgentReason, prompt: Text("What's urgent?").foregroundColor(.white.opacity(0.3)))
+                .font(.system(size: 15)).foregroundStyle(T.text.opacity(0.7))
+            TextField("", text: $urgentReason, prompt: Text("What's urgent?").foregroundColor(T.text.opacity(0.3)))
                 .textFieldStyle(.plain).font(.system(size: 18)).padding(12)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.07)))
-            Text("Type: \(urgentRequired)").font(.system(size: 13)).foregroundStyle(.white.opacity(0.5))
+                .background(RoundedRectangle(cornerRadius: 10).fill(T.text.opacity(0.07)))
+            Text("Type: \(urgentRequired)").font(.system(size: 13)).foregroundStyle(T.text.opacity(0.5))
             TextField("", text: $urgentPhrase)
                 .textFieldStyle(.plain).font(.system(size: 18)).padding(12)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.07)))
+                .background(RoundedRectangle(cornerRadius: 10).fill(T.text.opacity(0.07)))
             let ok = urgentPhrase.lowercased().trimmingCharacters(in: .whitespaces) == urgentRequired
                 && urgentReason.trimmingCharacters(in: .whitespaces).count >= 4
             BigButton(title: "Start urgent session", enabled: ok) {
                 engine.startUrgent(reason: urgentReason.trimmingCharacters(in: .whitespaces))
                 urgentPhrase = ""; urgentReason = ""
             }
-            Button("Back") { engine.urgentMode = false }.buttonStyle(.plain).foregroundStyle(.white.opacity(0.6))
+            Button("Back") { engine.urgentMode = false }.buttonStyle(.plain).foregroundStyle(T.text.opacity(0.6))
         }
     }
 }
@@ -223,13 +223,13 @@ struct CheckInView: View {
         ZStack {
             OverlayBackground()
             Card {
-                Text("Time's up.").font(.system(size: 36, weight: .bold))
+                Text("Time's up.").font(.system(size: 36, weight: .bold, design: T.titleDesign))
                 VStack(alignment: .leading, spacing: 8) {
                     if let t = engine.state.lastTask {
                         Text("“\(t)”").font(.system(size: 20, weight: .medium))
                     }
                     Text("You've been on for \(Int(engine.sittingMinutes)) minutes this sitting. Did you finish what you came for?")
-                        .font(.system(size: 17)).foregroundStyle(.white.opacity(0.7))
+                        .font(.system(size: 17)).foregroundStyle(T.text.opacity(0.7))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 BigButton(title: "Done. Sleep the laptop") { engine.done() }
@@ -239,7 +239,7 @@ struct CheckInView: View {
                     Text(cd > 0
                          ? "Asking for more starts a \(Engine.fmt(Double(cd))) pause, then you get up to \(engine.maxMinutesNow) min."
                          : "Asking for more gives you up to \(engine.maxMinutesNow) min. The next time costs a pause.")
-                        .font(.system(size: 13)).foregroundStyle(.white.opacity(0.45))
+                        .font(.system(size: 13)).foregroundStyle(T.text.opacity(0.45))
                 }
             }
         }
@@ -257,8 +257,8 @@ struct HeadsUpView: View {
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Color(white: 0.12).opacity(0.96)))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.orange.opacity(0.5)))
-        .foregroundStyle(.white)
+        .background(RoundedRectangle(cornerRadius: 14).fill(T.card.opacity(0.97)))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(T.accent.opacity(0.6)))
+        .foregroundStyle(T.text)
     }
 }

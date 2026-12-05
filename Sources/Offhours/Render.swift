@@ -40,6 +40,35 @@ enum Renderer {
         save(SetupView(engine: engine, onDone: {}), "setup", dir, size: nil)
     }
 
+    /// `--render-themes <dir>`: gate (filled in), cooldown and check-in for every theme.
+    static func runThemes(to dir: String) {
+        let store = Store(simulate: true)
+        let engine = Engine(store: store, home: HomeDetector(), simulate: true)
+        let size = NSSize(width: 1280, height: 800)
+        for t in Theme.all {
+            Theme.current = t
+            engine.state = PersistedState()
+            engine.tick()
+            engine.draftTask = "Reply to customer emails"
+            engine.draftMinutes = 30
+            engine.state.gateCooldownEnd = engine.now.addingTimeInterval(-1)
+            engine.state.gateReadyAt = engine.now.addingTimeInterval(-1)
+            save(GateView(engine: engine), "\(t.id)-gate", dir, size: size)
+
+            engine.draftTask = ""; engine.draftMinutes = nil
+            engine.state.chain = 3
+            engine.state.sittingStart = engine.now.addingTimeInterval(-6 * 52)
+            engine.state.lastTask = "Reply to customer emails"
+            engine.state.gateCooldownEnd = engine.now.addingTimeInterval(147)
+            save(GateView(engine: engine), "\(t.id)-cooldown", dir, size: size)
+
+            engine.state.chain = 1
+            engine.state.sittingStart = engine.now.addingTimeInterval(-6 * 31)
+            save(CheckInView(engine: engine), "\(t.id)-checkin", dir, size: size)
+            save(HeadsUpView(text: "2m left · Reply to customer emails"), "\(t.id)-headsup", dir, size: NSSize(width: 380, height: 58))
+        }
+    }
+
     private static func save<V: View>(_ view: V, _ name: String, _ dir: String, size: NSSize?) {
         let host = NSHostingView(rootView: view)
         let s = size ?? host.fittingSize

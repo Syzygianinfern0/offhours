@@ -40,6 +40,7 @@ final class Engine: ObservableObject {
         var cfg = store.loadConfig()
         cfg.sanitize()
         self.config = cfg
+        Theme.current = Theme.named(cfg.theme)
         self.state = store.loadState() ?? PersistedState()
 
         let t = Date()
@@ -250,6 +251,7 @@ final class Engine: ObservableObject {
 
     func saveConfig(_ c: Config, reason: String) {
         config = c
+        Theme.current = Theme.named(c.theme)
         store.save(c)
         log(event: "settings", note: reason)
         evaluate()

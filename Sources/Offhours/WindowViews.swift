@@ -139,6 +139,11 @@ struct SettingsView: View {
                     c.homeNetworks.append(HomeNetwork(label: d.ssid ?? "Home", ssid: d.ssid, gatewayMAC: d.mac))
                 }
             }
+            Section("Look") {
+                Picker("Color theme", selection: $c.theme) {
+                    ForEach(Theme.all, id: \.id) { Text($0.name).tag($0.id) }
+                }
+            }
             Section("Rules") {
                 Stepper("A break of \(c.breakMinutes) min ends a sitting", value: $c.breakMinutes, in: 1...60)
                 Stepper("Start button waits \(c.gateDelaySeconds)s", value: $c.gateDelaySeconds, in: 3...120)

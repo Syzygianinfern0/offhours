@@ -34,6 +34,7 @@ struct Config: Codable {
     var pauseFrictionSeconds = 120
     var pauseMaxMinutes = 120
     var headsUpMinutes = 2
+    var theme = "dusk"
 
     init() {}
 
@@ -56,6 +57,7 @@ struct Config: Codable {
         pauseFrictionSeconds = try c.decodeIfPresent(Int.self, forKey: .pauseFrictionSeconds) ?? d.pauseFrictionSeconds
         pauseMaxMinutes = try c.decodeIfPresent(Int.self, forKey: .pauseMaxMinutes) ?? d.pauseMaxMinutes
         headsUpMinutes = try c.decodeIfPresent(Int.self, forKey: .headsUpMinutes) ?? d.headsUpMinutes
+        theme = try c.decodeIfPresent(String.self, forKey: .theme) ?? d.theme
         sanitize()
     }
 
