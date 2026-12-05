@@ -34,7 +34,7 @@ struct Config: Codable {
     var pauseFrictionSeconds = 120
     var pauseMaxMinutes = 120
     var headsUpMinutes = 2
-    var theme = "dusk"
+    var theme = "ember"
 
     init() {}
 

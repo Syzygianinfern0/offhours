@@ -14,9 +14,9 @@ struct Theme {
     var warn: Color
     var titleDesign: Font.Design = .default
 
-    nonisolated(unsafe) static var current = Theme.all[0]
+    nonisolated(unsafe) static var current = Theme.named("ember")
 
-    static func named(_ id: String?) -> Theme { all.first { $0.id == id } ?? all[0] }
+    static func named(_ id: String?) -> Theme { all.first { $0.id == id } ?? all.first { $0.id == "ember" }! }
 
     private static func hex(_ v: UInt32) -> Color {
         Color(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)

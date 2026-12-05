@@ -37,9 +37,8 @@ struct BigButton: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
                 .background(RoundedRectangle(cornerRadius: 12)
-                    .fill(prominent ? T.accent : T.text.opacity(0.08)))
-                .foregroundStyle(prominent ? T.onAccent : T.text.opacity(0.85))
-                .opacity(enabled ? 1 : 0.35)
+                    .fill(prominent && enabled ? T.accent : T.text.opacity(0.08)))
+                .foregroundStyle(prominent && enabled ? T.onAccent : T.text.opacity(enabled ? 0.85 : 0.5))
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
