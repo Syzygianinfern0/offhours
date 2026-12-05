@@ -14,7 +14,8 @@ enum Renderer {
 
         engine.state.chain = 2
         engine.state.sittingStart = engine.now.addingTimeInterval(-6 * 7)
-        engine.state.lastTask = "Reply to customer emails"
+        engine.state.lastTask = "Testing out the offhours app, then buy retinol and also reply to the landlord"
+        engine.draftTask = "Finish the retinol order and a much longer description that keeps going past the edge"
         engine.state.gateCooldownEnd = engine.now.addingTimeInterval(12)
         save(GateView(engine: engine), "cooldown", dir, size: NSSize(width: 1280, height: 800))
 
@@ -38,6 +39,11 @@ enum Renderer {
         save(SummaryView(records: demo), "summary", dir, size: nil)
         save(SettingsView(engine: engine, reason: "", onClose: {}), "settings", dir, size: nil)
         save(SetupView(engine: engine, onDone: {}), "setup", dir, size: nil)
+        let nav = PanelNav()
+        for (name, page) in [("panel-home", PanelPage.home), ("panel-week", .week), ("panel-settings", .settings(reason: "x"))] {
+            nav.page = page
+            save(ControlWindowView(engine: engine, nav: nav, store: store, status: { "Off hours at home" }, onDone: {}), name, dir, size: nil)
+        }
     }
 
     /// `--render-themes <dir>`: gate (filled in), cooldown and check-in for every theme.

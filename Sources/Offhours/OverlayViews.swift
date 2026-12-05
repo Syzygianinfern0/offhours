@@ -124,7 +124,13 @@ struct GateView: View {
                     .font(.system(size: 32, weight: .bold, design: T.titleDesign))
             }
 
-            TextField("", text: $engine.draftTask, prompt: Text(placeholder).foregroundColor(T.text.opacity(0.3)))
+            if let last = lastTask {
+                Text("Last time: “\(last)”")
+                    .font(.system(size: 14)).foregroundStyle(T.text.opacity(0.55))
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            }
+            TextField("", text: $engine.draftTask, prompt: Text(placeholder).foregroundColor(T.text.opacity(0.3)), axis: .vertical)
+                .lineLimit(1...4)
                 .textFieldStyle(.plain)
                 .font(.system(size: 20))
                 .padding(14)
@@ -162,11 +168,13 @@ struct GateView: View {
         }
     }
 
+    private var lastTask: String? {
+        guard engine.state.chain > 0, let t = engine.state.lastTask, !t.hasPrefix("Urgent:") else { return nil }
+        return t
+    }
+
     private var placeholder: String {
-        if engine.state.chain > 0, let t = engine.state.lastTask, !t.hasPrefix("Urgent:") {
-            return "Still “\(t)”? Type it again"
-        }
-        return "e.g. Reply to customer emails"
+        lastTask != nil ? "Type it again, or what you're doing now" : "e.g. Reply to customer emails"
     }
 
     private var headline: String {

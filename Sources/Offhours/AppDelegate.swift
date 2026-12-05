@@ -274,34 +274,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func simBreak() { engine.simulateLongBreak(); tick() }
     @objc private func quit() { engine.state.overlayVisible = false; engine.persist(); NSApp.terminate(nil) }
 
-    @objc func openSummary() {
-        present("summary", title: "Offhours · This week", SummaryView(records: store.readLog()))
-    }
+    private let nav = PanelNav()
 
-    @objc func pauseChosen(_ sender: NSMenuItem) {
-        let m = sender.tag
-        present("friction", title: "Pause Offhours", FrictionView(
-            title: "Pause for \(m) minutes?",
-            explanation: "No prompts or check-ins until the pause ends. It's logged and shows up in your weekly summary.",
-            phrase: "I am choosing to turn off my guardrails",
-            seconds: Int(engine.secs(Double(engine.config.pauseFrictionSeconds))),
-            onPass: { [weak self] reason in self?.engine.pause(minutes: m, reason: reason); self?.close("friction") },
-            onCancel: { [weak self] in self?.close("friction") }))
-    }
+    @objc func openSummary() { openPanel(.week) }
 
-    @objc func openSettingsGate() {
-        present("friction", title: "Change rules", FrictionView(
-            title: "Change your rules?",
-            explanation: "You set these rules when you were thinking clearly. Wait it out, then say why.",
-            phrase: "I am changing my rules on purpose",
-            seconds: Int(engine.secs(Double(engine.config.settingsFrictionSeconds))),
-            onPass: { [weak self] reason in
-                guard let self else { return }
-                self.close("friction")
-                self.present("settings", title: "Offhours Settings",
-                             SettingsView(engine: self.engine, reason: reason, onClose: { [weak self] in self?.close("settings") }))
-            },
-            onCancel: { [weak self] in self?.close("friction") }))
+    @objc func pauseChosen(_ sender: NSMenuItem) { openPanel(.pauseGate(minutes: sender.tag)) }
+
+    @objc func openSettingsGate() { openPanel(.settingsGate) }
+
+    func openPanel(_ page: PanelPage) {
+        if engine.needsSetup { openSetup(); return }
+        nav.page = page
+        if let w = windows["panel"] {
+            NSApp.activate(); w.makeKeyAndOrderFront(nil); w.orderFrontRegardless()
+            return
+        }
+        present("panel", title: "Offhours", ControlWindowView(
+            engine: engine, nav: nav, store: store,
+            status: { [weak self] in self?.statusLine() ?? "" },
+            onDone: { [weak self] in self?.doneNow() }))
     }
 
     private func openSetup() {
@@ -338,19 +329,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return false
     }
 
-    func openControlPanel() {
-        if engine.needsSetup { openSetup(); return }
-        present("panel", title: "Offhours", ControlPanelView(
-            status: statusLine(),
-            task: engine.state.session?.task,
-            onDone: { [weak self] in self?.close("panel"); self?.doneNow() },
-            onWeek: { [weak self] in self?.close("panel"); self?.openSummary() },
-            onPause: { [weak self] m in
-                self?.close("panel")
-                let i = NSMenuItem(); i.tag = m; self?.pauseChosen(i)
-            },
-            onSettings: { [weak self] in self?.close("panel"); self?.openSettingsGate() }))
-    }
+    func openControlPanel() { openPanel(.home) }
 
     private func writeDiagnostics() {
         var lines = ["at: \(Date())"]

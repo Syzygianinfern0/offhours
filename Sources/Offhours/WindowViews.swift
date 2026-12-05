@@ -41,7 +41,7 @@ struct FrictionView: View {
             }
         }
         .padding(24)
-        .frame(width: 460)
+        .frame(maxWidth: 480)
         .onReceive(timer) { now = $0 }
     }
 }
@@ -158,7 +158,6 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 520, height: 560)
         .onAppear { if !loaded { c = engine.config; loaded = true } }
     }
 
@@ -216,7 +215,6 @@ struct SummaryView: View {
             .frame(minHeight: 220)
         }
         .padding(24)
-        .frame(width: 560, height: 560)
     }
 
     private func stat(_ v: String, _ l: String) -> some View {
@@ -242,34 +240,126 @@ struct SummaryView: View {
     }
 }
 
-// MARK: - Control panel (same actions as the menu bar icon)
+// MARK: - Control window: one window, Back button on every page
 
-struct ControlPanelView: View {
-    var status: String
-    var task: String?
+enum PanelPage: Equatable {
+    case home, week, settingsGate, settings(reason: String), pauseGate(minutes: Int)
+}
+
+@MainActor
+final class PanelNav: ObservableObject {
+    @Published var page: PanelPage = .home
+}
+
+struct ControlWindowView: View {
+    @ObservedObject var engine: Engine
+    @ObservedObject var nav: PanelNav
+    var store: Store
+    var status: () -> String
     var onDone: () -> Void
-    var onWeek: () -> Void
-    var onPause: (Int) -> Void
-    var onSettings: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(status).font(.title3.bold())
-            if let task { Text("“\(task)”").foregroundStyle(.secondary) }
-            if task != nil { Button("Done for now · sleep laptop", action: onDone) }
-            Divider()
-            Button("This week…", action: onWeek)
-            HStack {
-                Text("Pause:")
-                Button("30 min…") { onPause(30) }
-                Button("1 hr…") { onPause(60) }
-                Button("2 hr…") { onPause(120) }
+        VStack(alignment: .leading, spacing: 0) {
+            if nav.page != .home {
+                HStack {
+                    Button { nav.page = .home } label: { Label("Back", systemImage: "chevron.left") }
+                        .keyboardShortcut("[", modifiers: .command)
+                    Spacer()
+                    Text(title).font(.headline)
+                    Spacer()
+                    Color.clear.frame(width: 60, height: 1)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                Divider()
             }
-            Button("Settings…", action: onSettings)
-            Text("Tip: open Offhours from Spotlight any time to get this window.")
+            content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+        .frame(width: 580, height: 640)
+    }
+
+    private var title: String {
+        switch nav.page {
+        case .home: return "Offhours"
+        case .week: return "This week"
+        case .settingsGate, .settings: return "Settings"
+        case .pauseGate: return "Pause"
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch nav.page {
+        case .home:
+            home
+        case .week:
+            SummaryView(records: store.readLog())
+        case .settingsGate:
+            FrictionView(
+                title: "Change your rules?",
+                explanation: "You set these rules when you were thinking clearly. Wait it out, then say why.",
+                phrase: "I am changing my rules on purpose",
+                seconds: Int(engine.secs(Double(engine.config.settingsFrictionSeconds))),
+                onPass: { reason in nav.page = .settings(reason: reason) },
+                onCancel: { nav.page = .home })
+                .id("settingsGate")
+        case .settings(let reason):
+            SettingsView(engine: engine, reason: reason, onClose: { nav.page = .home })
+        case .pauseGate(let m):
+            FrictionView(
+                title: "Pause for \(m < 60 ? "\(m) minutes" : "\(m / 60) hour\(m > 60 ? "s" : "")")?",
+                explanation: "No prompts or check-ins until the pause ends. It's logged and shows up in your weekly summary.",
+                phrase: "I am choosing to turn off my guardrails",
+                seconds: Int(engine.secs(Double(engine.config.pauseFrictionSeconds))),
+                onPass: { reason in engine.pause(minutes: m, reason: reason); nav.page = .home },
+                onCancel: { nav.page = .home })
+                .id("pause\(m)")
+        }
+    }
+
+    private var home: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 14) {
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(status()).font(.title2.bold())
+                    if let t = engine.state.session?.task { Text("“\(t)”").foregroundStyle(.secondary).lineLimit(2) }
+                }
+            }
+            if engine.state.session != nil {
+                Button("Done for now · sleep laptop", action: onDone).controlSize(.large)
+            }
+            GroupBox {
+                VStack(spacing: 0) {
+                    row("This week", "chart.bar") { nav.page = .week }
+                    Divider()
+                    row("Settings", "gearshape") { nav.page = .settingsGate }
+                }
+            }
+            GroupBox("Pause Offhours") {
+                HStack {
+                    ForEach([30, 60, 120], id: \.self) { m in
+                        Button(m < 60 ? "\(m) min" : "\(m / 60) hr") { nav.page = .pauseGate(minutes: m) }
+                            .disabled(m > engine.config.pauseMaxMinutes)
+                    }
+                    Spacer()
+                }.padding(6)
+            }
+            Spacer()
+            Text("Open Offhours from Spotlight or Raycast any time to get this window.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
-        .padding(22)
-        .frame(width: 380, alignment: .leading)
+        .padding(24)
+    }
+
+    private func row(_ title: String, _ icon: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Label(title, systemImage: icon)
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+            }
+            .contentShape(Rectangle())
+            .padding(.vertical, 10).padding(.horizontal, 6)
+        }
+        .buttonStyle(.plain)
     }
 }
