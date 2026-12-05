@@ -1,0 +1,196 @@
+import Foundation
+
+// MARK: - Config (user rules)
+
+struct HomeNetwork: Codable, Hashable, Identifiable {
+    var id = UUID()
+    var label: String
+    var ssid: String?
+    var gatewayMAC: String?
+}
+
+struct Config: Codable {
+    /// Minutes after midnight.
+    var workStart = 8 * 60 + 30
+    var workEnd = 16 * 60 + 30
+    /// Calendar weekdays (1 = Sunday ... 7 = Saturday) that have work hours.
+    var workdays: [Int] = [2, 3, 4, 5, 6]
+    var homeNetworks: [HomeNetwork] = []
+
+    /// Being away (lid closed, locked, asleep) this long ends the sitting and resets escalation.
+    /// The effective break is never shorter than 3x the current cooldown, so sleeping the
+    /// screen through a cooldown is never better than waiting it out.
+    var breakMinutes = 10
+    /// The Start button stays disabled this long after the form appears.
+    var gateDelaySeconds = 15
+    var minTaskChars = 4
+    /// Cooldown before the form, indexed by how many segments this sitting already had (last value repeats).
+    var cooldownSeconds: [Int] = [0, 0, 120, 180, 300]
+    /// Longest session you may pick, same indexing.
+    var maxMinutes: [Int] = [180, 30, 15, 10]
+    var urgentPerDay = 2
+    var urgentMinutes = 20
+    var settingsFrictionSeconds = 60
+    var pauseFrictionSeconds = 120
+    var pauseMaxMinutes = 120
+    var headsUpMinutes = 2
+
+    init() {}
+
+    // Tolerant decoding: missing keys fall back to defaults so the file can evolve.
+    init(from decoder: Decoder) throws {
+        let d = Config()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        workStart = try c.decodeIfPresent(Int.self, forKey: .workStart) ?? d.workStart
+        workEnd = try c.decodeIfPresent(Int.self, forKey: .workEnd) ?? d.workEnd
+        workdays = try c.decodeIfPresent([Int].self, forKey: .workdays) ?? d.workdays
+        homeNetworks = try c.decodeIfPresent([HomeNetwork].self, forKey: .homeNetworks) ?? d.homeNetworks
+        breakMinutes = try c.decodeIfPresent(Int.self, forKey: .breakMinutes) ?? d.breakMinutes
+        gateDelaySeconds = try c.decodeIfPresent(Int.self, forKey: .gateDelaySeconds) ?? d.gateDelaySeconds
+        minTaskChars = try c.decodeIfPresent(Int.self, forKey: .minTaskChars) ?? d.minTaskChars
+        cooldownSeconds = try c.decodeIfPresent([Int].self, forKey: .cooldownSeconds) ?? d.cooldownSeconds
+        maxMinutes = try c.decodeIfPresent([Int].self, forKey: .maxMinutes) ?? d.maxMinutes
+        urgentPerDay = try c.decodeIfPresent(Int.self, forKey: .urgentPerDay) ?? d.urgentPerDay
+        urgentMinutes = try c.decodeIfPresent(Int.self, forKey: .urgentMinutes) ?? d.urgentMinutes
+        settingsFrictionSeconds = try c.decodeIfPresent(Int.self, forKey: .settingsFrictionSeconds) ?? d.settingsFrictionSeconds
+        pauseFrictionSeconds = try c.decodeIfPresent(Int.self, forKey: .pauseFrictionSeconds) ?? d.pauseFrictionSeconds
+        pauseMaxMinutes = try c.decodeIfPresent(Int.self, forKey: .pauseMaxMinutes) ?? d.pauseMaxMinutes
+        headsUpMinutes = try c.decodeIfPresent(Int.self, forKey: .headsUpMinutes) ?? d.headsUpMinutes
+        sanitize()
+    }
+
+    /// Keep hand-edited values from producing a gate that can never be passed.
+    mutating func sanitize() {
+        maxMinutes = maxMinutes.map { max(5, $0) }
+        if maxMinutes.isEmpty { maxMinutes = Config().maxMinutes }
+        cooldownSeconds = cooldownSeconds.map { min(max(0, $0), 1800) }
+        breakMinutes = max(1, breakMinutes)
+        gateDelaySeconds = min(max(0, gateDelaySeconds), 300)
+        minTaskChars = min(max(1, minTaskChars), 40)
+        urgentMinutes = max(5, urgentMinutes)
+        pauseMaxMinutes = max(5, pauseMaxMinutes)
+        workStart = min(max(0, workStart), 1439)
+        workEnd = min(max(0, workEnd), 1440)
+    }
+
+    func cooldown(forChain i: Int) -> Int { cooldownSeconds.isEmpty ? 0 : cooldownSeconds[min(i, cooldownSeconds.count - 1)] }
+    func maxMinutes(forChain i: Int) -> Int { maxMinutes.isEmpty ? 60 : maxMinutes[min(i, maxMinutes.count - 1)] }
+}
+
+// MARK: - Persisted runtime state (survives force quit / relaunch)
+
+struct Session: Codable, Equatable {
+    var task: String
+    var kind: String          // "normal" | "urgent"
+    var start: Date
+    var end: Date
+    var plannedMinutes: Int
+    var chainIndex: Int       // 0 = first segment of this sitting
+}
+
+struct PersistedState: Codable {
+    var session: Session?
+    /// Number of segments started in the current sitting.
+    var chain = 0
+    var sittingStart: Date?
+    var lastTask: String?
+    var pendingCheckIn = false
+    var gateCooldownEnd: Date?
+    var gateReadyAt: Date?
+    var pausedUntil: Date?
+    var urgentUses: [Date] = []
+    var lastSeen = Date()
+    var overlayVisible = false
+    var lastHome: Bool?
+
+    init() {}
+
+    // Tolerant decoding: a field added later must not wipe the saved escalation state.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        session = try c.decodeIfPresent(Session.self, forKey: .session)
+        chain = try c.decodeIfPresent(Int.self, forKey: .chain) ?? 0
+        sittingStart = try c.decodeIfPresent(Date.self, forKey: .sittingStart)
+        lastTask = try c.decodeIfPresent(String.self, forKey: .lastTask)
+        pendingCheckIn = try c.decodeIfPresent(Bool.self, forKey: .pendingCheckIn) ?? false
+        gateCooldownEnd = try c.decodeIfPresent(Date.self, forKey: .gateCooldownEnd)
+        gateReadyAt = try c.decodeIfPresent(Date.self, forKey: .gateReadyAt)
+        pausedUntil = try c.decodeIfPresent(Date.self, forKey: .pausedUntil)
+        urgentUses = try c.decodeIfPresent([Date].self, forKey: .urgentUses) ?? []
+        lastSeen = try c.decodeIfPresent(Date.self, forKey: .lastSeen) ?? Date()
+        overlayVisible = try c.decodeIfPresent(Bool.self, forKey: .overlayVisible) ?? false
+        lastHome = try c.decodeIfPresent(Bool.self, forKey: .lastHome)
+    }
+}
+
+// MARK: - Log
+
+struct LogRecord: Codable, Identifiable {
+    var id = UUID()
+    var type: String              // "session" | "event"
+    var at: Date
+    var task: String?
+    var kind: String?
+    var start: Date?
+    var end: Date?
+    var plannedMinutes: Int?
+    var chainIndex: Int?
+    var endedBy: String?
+    var event: String?            // "urgent" | "pause" | "settings" | "relaunch" | "done"
+    var note: String?
+
+    var actualMinutes: Double {
+        guard let s = start, let e = end else { return 0 }
+        return max(0, e.timeIntervalSince(s) / 60)
+    }
+}
+
+// MARK: - Store
+
+final class Store {
+    let dir: URL
+    private let enc: JSONEncoder = {
+        let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601; e.outputFormatting = [.prettyPrinted, .sortedKeys]; return e
+    }()
+    private let lineEnc: JSONEncoder = {
+        let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601; e.outputFormatting = [.sortedKeys]; return e
+    }()
+    private let dec: JSONDecoder = { let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601; return d }()
+
+    init(simulate: Bool) {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        dir = base.appendingPathComponent(simulate ? "Offhours-Sim" : "Offhours", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    }
+
+    private var configURL: URL { dir.appendingPathComponent("config.json") }
+    private var stateURL: URL { dir.appendingPathComponent("state.json") }
+    private var logURL: URL { dir.appendingPathComponent("log.jsonl") }
+
+    func loadConfig() -> Config {
+        guard let data = try? Data(contentsOf: configURL), let c = try? dec.decode(Config.self, from: data) else { return Config() }
+        return c
+    }
+    func save(_ c: Config) { try? enc.encode(c).write(to: configURL, options: .atomic) }
+
+    func loadState() -> PersistedState? {
+        guard let data = try? Data(contentsOf: stateURL) else { return nil }
+        return try? dec.decode(PersistedState.self, from: data)
+    }
+    func save(_ s: PersistedState) { try? enc.encode(s).write(to: stateURL, options: .atomic) }
+
+    func append(_ r: LogRecord) {
+        guard var line = try? lineEnc.encode(r) else { return }
+        line.append(0x0A)
+        if let h = try? FileHandle(forWritingTo: logURL) {
+            h.seekToEndOfFile(); h.write(line); try? h.close()
+        } else {
+            try? line.write(to: logURL)
+        }
+    }
+
+    func readLog() -> [LogRecord] {
+        guard let text = try? String(contentsOf: logURL, encoding: .utf8) else { return [] }
+        return text.split(separator: "\n").compactMap { try? dec.decode(LogRecord.self, from: Data($0.utf8)) }
+    }
+}

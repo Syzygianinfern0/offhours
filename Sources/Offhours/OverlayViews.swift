@@ -1,0 +1,264 @@
+import SwiftUI
+
+// MARK: - Shared styling
+
+struct OverlayBackground: View {
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.93)
+            RadialGradient(colors: [Color(red: 0.12, green: 0.14, blue: 0.22).opacity(0.9), .clear],
+                           center: .center, startRadius: 10, endRadius: 900)
+        }
+        .ignoresSafeArea()
+    }
+}
+
+struct Card<Content: View>: View {
+    @ViewBuilder var content: Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) { content }
+            .padding(40)
+            .frame(width: 620)
+            .background(RoundedRectangle(cornerRadius: 22).fill(Color(white: 0.11)))
+            .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.white.opacity(0.08)))
+            .foregroundStyle(.white)
+    }
+}
+
+struct BigButton: View {
+    var title: String
+    var prominent = true
+    var enabled = true
+    var action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 17, weight: .semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .background(RoundedRectangle(cornerRadius: 12)
+                    .fill(prominent ? Color(red: 0.35, green: 0.75, blue: 0.55) : Color.white.opacity(0.08)))
+                .foregroundStyle(prominent ? Color.black : Color.white.opacity(0.85))
+                .opacity(enabled ? 1 : 0.35)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+    }
+}
+
+/// The screen on non-main displays: just a calm blank.
+struct SecondaryScreenView: View {
+    var body: some View {
+        ZStack {
+            OverlayBackground()
+            Text("Offhours").font(.system(size: 15, weight: .medium)).foregroundStyle(.white.opacity(0.25))
+        }
+    }
+}
+
+private func clockString(_ d: Date) -> String {
+    let f = DateFormatter(); f.dateFormat = "h:mm a"; return f.string(from: d)
+}
+
+// MARK: - Gate: "What are you here to do?"
+
+struct GateView: View {
+    @ObservedObject var engine: Engine
+    @State private var urgentPhrase = ""
+    @State private var urgentReason = ""
+
+    private let urgentRequired = "this is genuinely urgent"
+
+    var body: some View {
+        ZStack {
+            OverlayBackground()
+            if engine.urgentMode {
+                urgent
+            } else if let cdEnd = engine.state.gateCooldownEnd, cdEnd > engine.now {
+                cooldown(until: cdEnd)
+            } else {
+                form
+            }
+        }
+        .onAppear { engine.draftCustom = min(max(5, engine.draftCustom), maxM) }
+    }
+
+    // Cooldown: nothing to do but breathe (or leave).
+    private func cooldown(until end: Date) -> some View {
+        Card {
+            Text("Take a breath.").font(.system(size: 34, weight: .bold))
+            Text("You've been on for \(Int(engine.sittingMinutes)) minutes this sitting. Before you decide to keep going, sit with it for a moment.\n\nIs this still what you want to be doing tonight?")
+                .font(.system(size: 17)).foregroundStyle(.white.opacity(0.75))
+                .fixedSize(horizontal: false, vertical: true)
+            Text(Engine.fmt(end.timeIntervalSince(engine.now)))
+                .font(.system(size: 56, weight: .light, design: .rounded)).monospacedDigit()
+                .frame(maxWidth: .infinity)
+            BigButton(title: "I'm done. Sleep the laptop") { engine.done() }
+            urgentLink
+        }
+    }
+
+    @ViewBuilder private var urgentLink: some View {
+        if engine.urgentLeftToday > 0 {
+            Button("Urgent… (\(engine.urgentLeftToday) left today)") { engine.urgentMode = true }
+                .buttonStyle(.plain).foregroundStyle(.orange.opacity(0.8)).font(.system(size: 13))
+        }
+    }
+
+    private var maxM: Int { engine.maxMinutesNow }
+    private var chips: [Int] { [5, 15, 30, 60, 120].filter { $0 <= maxM } }
+    private var chosen: Int? {
+        guard let m = engine.draftMinutes else { return nil }
+        return m == -1 ? min(engine.draftCustom, maxM) : min(m, maxM)
+    }
+    private var readyIn: TimeInterval {
+        max(0, (engine.state.gateReadyAt ?? engine.now).timeIntervalSince(engine.now))
+    }
+    private var taskOK: Bool { engine.draftTask.trimmingCharacters(in: .whitespaces).count >= engine.config.minTaskChars }
+    private var canStart: Bool { readyIn <= 0 && taskOK && chosen != nil }
+
+    private var form: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(headline).font(.system(size: 15, weight: .medium)).foregroundStyle(.white.opacity(0.55))
+                Text(engine.state.chain == 0 ? "What are you here to do?" : "What do you need more time for?")
+                    .font(.system(size: 32, weight: .bold))
+            }
+
+            TextField("", text: $engine.draftTask, prompt: Text(placeholder).foregroundColor(.white.opacity(0.3)))
+                .textFieldStyle(.plain)
+                .font(.system(size: 20))
+                .padding(14)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.07)))
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text("For how long?").font(.system(size: 14, weight: .medium)).foregroundStyle(.white.opacity(0.6))
+                HStack(spacing: 8) {
+                    ForEach(chips, id: \.self) { m in chip(m < 60 ? "\(m) min" : "\(m / 60) hr", selected: engine.draftMinutes == m) { engine.draftMinutes = m } }
+                    if maxM > 5 { chip("Custom", selected: engine.draftMinutes == -1) { engine.draftMinutes = -1 } }
+                }
+                if engine.draftMinutes == -1 {
+                    Stepper(value: $engine.draftCustom, in: 5...max(5, maxM), step: 5) {
+                        Text("\(min(engine.draftCustom, maxM)) minutes").font(.system(size: 16)).monospacedDigit()
+                    }
+                }
+                if engine.state.chain > 0 {
+                    Text("Longest you can pick right now: \(maxM) min. It gets shorter each time you extend.")
+                        .font(.system(size: 13)).foregroundStyle(.white.opacity(0.45))
+                }
+            }
+
+            BigButton(title: startTitle, enabled: canStart) {
+                guard let m = chosen else { return }
+                engine.startSession(task: engine.draftTask.trimmingCharacters(in: .whitespaces), minutes: m)
+            }
+
+            HStack {
+                Button("Never mind, sleep the laptop") { engine.done() }
+                    .buttonStyle(.plain).foregroundStyle(.white.opacity(0.6))
+                Spacer()
+                urgentLink
+            }
+            .font(.system(size: 13))
+        }
+    }
+
+    private var placeholder: String {
+        if engine.state.chain > 0, let t = engine.state.lastTask, !t.hasPrefix("Urgent:") {
+            return "Still “\(t)”? Type it again"
+        }
+        return "e.g. Reply to customer emails"
+    }
+
+    private var headline: String {
+        let day = Calendar.current.isDateInWeekend(engine.now) ? "It's the weekend" : "Work's over"
+        return "\(day) · \(clockString(engine.now)) · you're home"
+    }
+
+    private var startTitle: String {
+        if readyIn > 0 { return "Start in \(Int(readyIn.rounded(.up)))…" }
+        if !taskOK { return "Write what you're doing" }
+        if chosen == nil { return "Pick a time limit" }
+        return "Start · \(chosen!) min"
+    }
+
+    private func chip(_ label: String, selected: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label).font(.system(size: 15, weight: .medium))
+                .padding(.horizontal, 14).padding(.vertical, 9)
+                .background(Capsule().fill(selected ? Color.white : Color.white.opacity(0.08)))
+                .foregroundStyle(selected ? Color.black : Color.white)
+        }.buttonStyle(.plain)
+    }
+
+    // Urgent path: skips the cooldown, but you have to type it out and it's logged.
+    private var urgent: some View {
+        Card {
+            Text("Urgent").font(.system(size: 32, weight: .bold))
+            Text("Skips the wait and gives you \(engine.config.urgentMinutes) minutes. It shows up in your weekly summary. \(engine.urgentLeftToday) left today.")
+                .font(.system(size: 15)).foregroundStyle(.white.opacity(0.7))
+            TextField("", text: $urgentReason, prompt: Text("What's urgent?").foregroundColor(.white.opacity(0.3)))
+                .textFieldStyle(.plain).font(.system(size: 18)).padding(12)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.07)))
+            Text("Type: \(urgentRequired)").font(.system(size: 13)).foregroundStyle(.white.opacity(0.5))
+            TextField("", text: $urgentPhrase)
+                .textFieldStyle(.plain).font(.system(size: 18)).padding(12)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.07)))
+            let ok = urgentPhrase.lowercased().trimmingCharacters(in: .whitespaces) == urgentRequired
+                && urgentReason.trimmingCharacters(in: .whitespaces).count >= 4
+            BigButton(title: "Start urgent session", enabled: ok) {
+                engine.startUrgent(reason: urgentReason.trimmingCharacters(in: .whitespaces))
+                urgentPhrase = ""; urgentReason = ""
+            }
+            Button("Back") { engine.urgentMode = false }.buttonStyle(.plain).foregroundStyle(.white.opacity(0.6))
+        }
+    }
+}
+
+// MARK: - Check-in: time's up
+
+struct CheckInView: View {
+    @ObservedObject var engine: Engine
+    var body: some View {
+        ZStack {
+            OverlayBackground()
+            Card {
+                Text("Time's up.").font(.system(size: 36, weight: .bold))
+                VStack(alignment: .leading, spacing: 8) {
+                    if let t = engine.state.lastTask {
+                        Text("“\(t)”").font(.system(size: 20, weight: .medium))
+                    }
+                    Text("You've been on for \(Int(engine.sittingMinutes)) minutes this sitting. Did you finish what you came for?")
+                        .font(.system(size: 17)).foregroundStyle(.white.opacity(0.7))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                BigButton(title: "Done. Sleep the laptop") { engine.done() }
+                BigButton(title: "I need more time", prominent: false) { engine.requestMoreTime() }
+                if engine.state.chain >= 1 {
+                    let cd = engine.config.cooldown(forChain: engine.state.chain)
+                    Text(cd > 0
+                         ? "Asking for more starts a \(Engine.fmt(Double(cd))) pause, then you get up to \(engine.maxMinutesNow) min."
+                         : "Asking for more gives you up to \(engine.maxMinutesNow) min. The next time costs a pause.")
+                        .font(.system(size: 13)).foregroundStyle(.white.opacity(0.45))
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Heads-up banner (non-blocking)
+
+struct HeadsUpView: View {
+    var text: String
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "hourglass").font(.system(size: 14, weight: .semibold))
+            Text(text).font(.system(size: 13, weight: .medium)).lineLimit(2)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Color(white: 0.12).opacity(0.96)))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.orange.opacity(0.5)))
+        .foregroundStyle(.white)
+    }
+}

@@ -1,0 +1,58 @@
+import AppKit
+import SwiftUI
+
+/// Developer aid: `Offhours --render <dir>` draws each screen offscreen to PNG files and exits.
+@MainActor
+enum Renderer {
+    static func run(to dir: String) {
+        let store = Store(simulate: true)
+        let engine = Engine(store: store, home: HomeDetector(), simulate: true)
+        engine.state = PersistedState()
+        engine.tick()
+
+        save(GateView(engine: engine), "gate", dir, size: NSSize(width: 1280, height: 800))
+
+        engine.state.chain = 2
+        engine.state.sittingStart = engine.now.addingTimeInterval(-6 * 7)
+        engine.state.lastTask = "Reply to customer emails"
+        engine.state.gateCooldownEnd = engine.now.addingTimeInterval(12)
+        save(GateView(engine: engine), "cooldown", dir, size: NSSize(width: 1280, height: 800))
+
+        engine.state.gateCooldownEnd = engine.now.addingTimeInterval(-1)
+        engine.state.gateReadyAt = engine.now.addingTimeInterval(-1)
+        save(GateView(engine: engine), "gate-extension", dir, size: NSSize(width: 1280, height: 800))
+
+        engine.state.chain = 1
+        save(CheckInView(engine: engine), "checkin", dir, size: NSSize(width: 1280, height: 800))
+        save(HeadsUpView(text: "2m left · Reply to customer emails"), "headsup", dir, size: NSSize(width: 380, height: 58))
+        save(FrictionView(title: "Change your rules?", explanation: "You set these rules when you were thinking clearly. Wait it out, then say why.",
+                          phrase: "I am changing my rules on purpose", seconds: 60, onPass: { _ in }, onCancel: {}),
+             "friction", dir, size: nil)
+        let now = Date()
+        let demo: [LogRecord] = [
+            LogRecord(type: "session", at: now, task: "Reply to customer emails", kind: "normal", start: now.addingTimeInterval(-7200), end: now.addingTimeInterval(-5400), plannedMinutes: 30, chainIndex: 0, endedBy: "timeUp"),
+            LogRecord(type: "session", at: now, task: "Reply to customer emails", kind: "normal", start: now.addingTimeInterval(-5400), end: now.addingTimeInterval(-4500), plannedMinutes: 15, chainIndex: 1, endedBy: "done"),
+            LogRecord(type: "session", at: now, task: "Order groceries", kind: "normal", start: now.addingTimeInterval(-3000), end: now.addingTimeInterval(-2400), plannedMinutes: 15, chainIndex: 0, endedBy: "putAway"),
+            LogRecord(type: "event", at: now, event: "urgent", note: "landlord"),
+        ]
+        save(SummaryView(records: demo), "summary", dir, size: nil)
+        save(SettingsView(engine: engine, reason: "", onClose: {}), "settings", dir, size: nil)
+        save(SetupView(engine: engine, onDone: {}), "setup", dir, size: nil)
+    }
+
+    private static func save<V: View>(_ view: V, _ name: String, _ dir: String, size: NSSize?) {
+        let host = NSHostingView(rootView: view)
+        let s = size ?? host.fittingSize
+        let w = NSWindow(contentRect: NSRect(origin: .zero, size: s), styleMask: [.borderless], backing: .buffered, defer: false)
+        w.contentView = host
+        w.backgroundColor = .windowBackgroundColor
+        host.wantsLayer = true
+        host.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        host.frame = NSRect(origin: .zero, size: s)
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
+    }
+}
