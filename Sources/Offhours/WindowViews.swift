@@ -241,3 +241,35 @@ struct SummaryView: View {
         return r.kind == "urgent" ? "urgent · \(how)" : "\(ext) · \(how)"
     }
 }
+
+// MARK: - Control panel (same actions as the menu bar icon)
+
+struct ControlPanelView: View {
+    var status: String
+    var task: String?
+    var onDone: () -> Void
+    var onWeek: () -> Void
+    var onPause: (Int) -> Void
+    var onSettings: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(status).font(.title3.bold())
+            if let task { Text("“\(task)”").foregroundStyle(.secondary) }
+            if task != nil { Button("Done for now · sleep laptop", action: onDone) }
+            Divider()
+            Button("This week…", action: onWeek)
+            HStack {
+                Text("Pause:")
+                Button("30 min…") { onPause(30) }
+                Button("1 hr…") { onPause(60) }
+                Button("2 hr…") { onPause(120) }
+            }
+            Button("Settings…", action: onSettings)
+            Text("Tip: open Offhours from Spotlight any time to get this window.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        .padding(22)
+        .frame(width: 380, alignment: .leading)
+    }
+}

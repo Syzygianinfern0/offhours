@@ -30,7 +30,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ note: Notification) {
         // Lock first: a second copy must not touch state.json at all.
-        guard acquireSingleInstanceLock() else { exit(0) }
+        guard acquireSingleInstanceLock() else {
+            // Already running: ask that copy to show its control window, then leave.
+            DistributedNotificationCenter.default().postNotificationName(
+                Self.showNote, object: simulate ? "sim" : "real", userInfo: nil, deliverImmediately: true)
+            exit(0)
+        }
+        DistributedNotificationCenter.default().addObserver(forName: Self.showNote, object: simulate ? "sim" : "real",
+                                                            queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.openControlPanel() }
+        }
         engine = Engine(store: store, home: home, simulate: simulate)
         // Keep the 1 s timer honest; App Nap throttling would look like a long break.
         activity = ProcessInfo.processInfo.beginActivity(
@@ -52,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         RunLoop.main.add(timer!, forMode: .common)
 
         if engine.needsSetup { openSetup() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.writeDiagnostics() }
         tick()
 
         // Testing aid: --quit-after N exits on its own (only together with --simulate).
@@ -257,18 +267,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let i = NSMenuItem(title: t, action: nil, keyEquivalent: ""); i.isEnabled = false; return i
     }
 
-    @objc private func doneNow() { engine.done() }
+    @objc func doneNow() { engine.done() }
     @objc private func openDataFolder() { NSWorkspace.shared.open(store.dir) }
     @objc private func simToggleHome() { engine.simHome.toggle(); tick() }
     @objc private func simToggleOff() { engine.simOffHours.toggle(); tick() }
     @objc private func simBreak() { engine.simulateLongBreak(); tick() }
     @objc private func quit() { engine.state.overlayVisible = false; engine.persist(); NSApp.terminate(nil) }
 
-    @objc private func openSummary() {
+    @objc func openSummary() {
         present("summary", title: "Offhours · This week", SummaryView(records: store.readLog()))
     }
 
-    @objc private func pauseChosen(_ sender: NSMenuItem) {
+    @objc func pauseChosen(_ sender: NSMenuItem) {
         let m = sender.tag
         present("friction", title: "Pause Offhours", FrictionView(
             title: "Pause for \(m) minutes?",
@@ -279,7 +289,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             onCancel: { [weak self] in self?.close("friction") }))
     }
 
-    @objc private func openSettingsGate() {
+    @objc func openSettingsGate() {
         present("friction", title: "Change rules", FrictionView(
             title: "Change your rules?",
             explanation: "You set these rules when you were thinking clearly. Wait it out, then say why.",
@@ -307,15 +317,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         w.contentView = NSHostingView(rootView: view)
         w.isReleasedWhenClosed = false
         w.level = .floating
+        w.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         w.center()
         windows[key] = w
         NSApp.activate()
         w.makeKeyAndOrderFront(nil)
+        w.orderFrontRegardless()
     }
 
     private func close(_ key: String) {
         windows[key]?.close()
         windows[key] = nil
+    }
+
+    static let showNote = Notification.Name("local.offhours.show")
+
+    /// Opening the app again (Spotlight, Finder, `open`) shows this, in case the menu bar icon is hidden.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openControlPanel()
+        return false
+    }
+
+    func openControlPanel() {
+        if engine.needsSetup { openSetup(); return }
+        present("panel", title: "Offhours", ControlPanelView(
+            status: statusLine(),
+            task: engine.state.session?.task,
+            onDone: { [weak self] in self?.close("panel"); self?.doneNow() },
+            onWeek: { [weak self] in self?.close("panel"); self?.openSummary() },
+            onPause: { [weak self] m in
+                self?.close("panel")
+                let i = NSMenuItem(); i.tag = m; self?.pauseChosen(i)
+            },
+            onSettings: { [weak self] in self?.close("panel"); self?.openSettingsGate() }))
+    }
+
+    private func writeDiagnostics() {
+        var lines = ["at: \(Date())"]
+        if let w = statusItem.button?.window {
+            lines.append("statusItem frame: \(w.frame) visible: \(w.isVisible) occlusionVisible: \(w.occlusionState.contains(.visible))")
+        } else {
+            lines.append("statusItem: no window")
+        }
+        lines.append("statusItem.isVisible: \(statusItem.isVisible)")
+        lines.append("screens: \(NSScreen.screens.map { "\($0.frame) safeTop=\($0.safeAreaInsets.top) auxL=\(String(describing: $0.auxiliaryTopLeftArea)) auxR=\(String(describing: $0.auxiliaryTopRightArea))" })")
+        for (k, w) in windows { lines.append("window \(k): frame \(w.frame) visible \(w.isVisible) onActiveSpace \(w.isOnActiveSpace)") }
+        try? lines.joined(separator: "\n").write(to: store.dir.appendingPathComponent("diagnostics.txt"), atomically: true, encoding: .utf8)
     }
 
     private func installEditMenu() {
