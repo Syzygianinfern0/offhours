@@ -104,6 +104,12 @@ struct PersistedState: Codable {
     var lastSeen = Date()
     var overlayVisible = false
     var lastHome: Bool?
+    /// This sitting went past its plan ("I need more time" was pressed): screen goes gray.
+    var overran = false
+    /// "Bring back color" was pressed for this sitting.
+    var colorRestored = false
+    /// Offhours itself switched grayscale on (so it never turns off a filter you set yourself).
+    var weGrayed = false
 
     init() {}
 
@@ -122,6 +128,9 @@ struct PersistedState: Codable {
         lastSeen = try c.decodeIfPresent(Date.self, forKey: .lastSeen) ?? Date()
         overlayVisible = try c.decodeIfPresent(Bool.self, forKey: .overlayVisible) ?? false
         lastHome = try c.decodeIfPresent(Bool.self, forKey: .lastHome)
+        overran = try c.decodeIfPresent(Bool.self, forKey: .overran) ?? false
+        colorRestored = try c.decodeIfPresent(Bool.self, forKey: .colorRestored) ?? false
+        weGrayed = try c.decodeIfPresent(Bool.self, forKey: .weGrayed) ?? false
     }
 }
 

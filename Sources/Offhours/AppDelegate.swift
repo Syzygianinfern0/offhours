@@ -226,6 +226,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(disabled("“\(s.task)”"))
             menu.addItem(item("Done for now · sleep laptop", #selector(doneNow)))
         }
+        if engine.wantsGray {
+            menu.addItem(item("Bring back color", #selector(bringBackColor)))
+        }
         menu.addItem(.separator())
         menu.addItem(item("This week…", #selector(openSummary)))
         let pause = NSMenuItem(title: "Pause Offhours", action: nil, keyEquivalent: "")
@@ -268,6 +271,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func doneNow() { engine.done() }
+    @objc func bringBackColor() { engine.bringBackColor() }
     @objc private func openDataFolder() { NSWorkspace.shared.open(store.dir) }
     @objc private func simToggleHome() { engine.simHome.toggle(); tick() }
     @objc private func simToggleOff() { engine.simOffHours.toggle(); tick() }

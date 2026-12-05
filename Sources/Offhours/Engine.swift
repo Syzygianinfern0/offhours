@@ -144,7 +144,28 @@ final class Engine: ObservableObject {
         if t.timeIntervalSince(lastSave) > 15 { persist() }
     }
 
+    /// Gray from the first "I need more time" until the sitting ends or color is brought back.
+    var wantsGray: Bool { !isWorkTime && !isPaused && state.overran && !state.colorRestored }
+
+    private func syncGrayscale() {
+        guard !simulate, Grayscale.available else { return }
+        if wantsGray {
+            if !Grayscale.isOn { Grayscale.set(true); state.weGrayed = true; persist() }
+        } else if state.weGrayed {
+            Grayscale.set(false); state.weGrayed = false; persist()
+        }
+    }
+
+    func bringBackColor() {
+        guard wantsGray else { return }
+        state.colorRestored = true
+        log(event: "color", note: "brought back color")
+        persist()
+        evaluate()
+    }
+
     func evaluate() {
+        defer { syncGrayscale() }
         if let s = state.session, now >= s.end {
             finishSegment(endedBy: "timeUp", at: s.end)
             if guarded { state.pendingCheckIn = true }
@@ -155,6 +176,8 @@ final class Engine: ObservableObject {
                 state.chain = 0
                 state.sittingStart = nil
                 state.pendingCheckIn = false
+                state.overran = false
+                state.colorRestored = false
                 clearGate()
             }
             // Not home / paused: hide, but keep the check-in and cooldown so a network blip
@@ -224,6 +247,7 @@ final class Engine: ObservableObject {
 
     /// From the check-in screen: wants more time. Goes to the gate (with escalated cooldown).
     func requestMoreTime() {
+        state.overran = true
         state.pendingCheckIn = false
         clearGate()
         evaluate()
@@ -291,6 +315,8 @@ final class Engine: ObservableObject {
         state.chain = 0
         state.sittingStart = nil
         state.pendingCheckIn = false
+        state.overran = false
+        state.colorRestored = false
         clearGate()
         persist()
     }

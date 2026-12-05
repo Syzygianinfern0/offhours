@@ -18,7 +18,8 @@ Outside work hours (weekdays 8:30 AM – 4:30 PM; weekends are all off-hours) an
    | 5th and later | 5 min | 10 min |
 
    Closing the lid, locking, or sleeping for 10+ minutes ends the sitting and resets this. That break is never shorter than 3× the pause you'd owe, so sleeping the screen through a pause never beats waiting it out. A short absence still makes the Start button wait again.
-5. **Look back.** *This week…* in the menu shows after-hours time, how much of it came from extensions, and every urgent session, pause, rule change and force quit.
+5. **Black and white.** The moment you press *I need more time*, the whole screen turns black and white (macOS's Grayscale filter) for the rest of that sitting. Color comes back when the sitting ends (10+ min away, or work hours start) or when you press **Bring back color** in the menu-bar menu or the Offhours window. That press is logged. Offhours never turns off a grayscale filter you switched on yourself.
+6. **Look back.** *This week…* in the menu shows after-hours time, how much of it came from extensions, and every urgent session, pause, rule change and force quit.
 
 If you're home at 4:30 PM, you get a heads-up at 4:28 and the gate at 4:30.
 

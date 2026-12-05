@@ -196,7 +196,7 @@ struct SummaryView: View {
             }
             HStack(spacing: 12) {
                 stat("\(count("urgent"))", "urgent")
-                stat("\(count("pause"))", "pauses")
+                stat("\(count("pause")) / \(count("color"))", "pauses / color back")
                 stat("\(count("settings") + count("relaunch"))", "rule changes / force quits")
             }
             Text("Sessions").font(.headline)
@@ -326,6 +326,19 @@ struct ControlWindowView: View {
             }
             if engine.state.session != nil {
                 Button("Done for now · sleep laptop", action: onDone).controlSize(.large)
+            }
+            if engine.wantsGray {
+                GroupBox {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Your screen is black and white").bold()
+                            Text("You went past your plan. Color comes back when this sitting ends, or now if you choose.")
+                                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer()
+                        Button("Bring back color") { engine.bringBackColor() }
+                    }.padding(6)
+                }
             }
             GroupBox {
                 VStack(spacing: 0) {
