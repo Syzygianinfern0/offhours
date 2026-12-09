@@ -25,6 +25,7 @@ enum Renderer {
 
         engine.state.chain = 1
         save(CheckInView(engine: engine), "checkin", dir, size: NSSize(width: 1280, height: 800))
+        save(CheckInView(engine: engine, confirming: true), "checkin-confirm", dir, size: NSSize(width: 1280, height: 800))
         save(HeadsUpView(text: "2m left · Reply to customer emails"), "headsup", dir, size: NSSize(width: 380, height: 58))
         save(FrictionView(title: "Change your rules?", explanation: "You set these rules when you were thinking clearly. Wait it out, then say why.",
                           phrase: "I am changing my rules on purpose", seconds: 60, onPass: { _ in }, onCancel: {}),

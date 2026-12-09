@@ -104,8 +104,14 @@ final class Engine: ObservableObject {
         return max(0, config.urgentPerDay - used)
     }
 
+    var inGrace: Bool { (state.graceUntil ?? .distantPast) > now }
+    var graceLeft: Int { max(0, config.gracePerBlock - state.graceUsed) }
+
     /// Small non-blocking banner text, if any.
     var headsUp: String? {
+        if guarded, inGrace, let g = state.graceUntil {
+            return "Wrap up · \(Self.fmt(g.timeIntervalSince(now))) until the screen comes back"
+        }
         let lead = secs(minutes: Double(config.headsUpMinutes))
         if guarded, let s = state.session, let r = remaining, r <= lead, s.end > now {
             return "\(Self.fmt(r)) left · \(s.task)"
@@ -178,6 +184,9 @@ final class Engine: ObservableObject {
                 state.pendingCheckIn = false
                 state.overran = false
                 state.colorRestored = false
+                state.graceUsed = 0
+                state.graceUntil = nil
+                state.graceCooldownLeft = nil
                 clearGate()
             }
             // Not home / paused: hide, but keep the check-in and cooldown so a network blip
@@ -186,6 +195,8 @@ final class Engine: ObservableObject {
             return
         }
         if state.session != nil { set(.none); return }
+        if inGrace { set(.none); return }
+        if state.graceUntil != nil { endGrace() }
         if state.pendingCheckIn { set(.checkIn); return }
         prepareGate()
         set(.gate)
@@ -214,6 +225,34 @@ final class Engine: ObservableObject {
         state.gateReadyAt = nil
     }
 
+    /// Hide the blocking screen for a short wrap-up (pause a video, save work). Limited per block.
+    func startGrace() {
+        guard screen != .none, graceLeft > 0 else { return }
+        state.graceUsed += 1
+        state.graceUntil = now.addingTimeInterval(secs(Double(config.graceSeconds)))
+        if let cd = state.gateCooldownEnd, cd > now { state.graceCooldownLeft = cd.timeIntervalSince(now) }
+        urgentMode = false
+        log(event: "grace", note: screen == .checkIn ? "check-in" : "gate")
+        persist()
+        evaluate()
+    }
+
+    /// The wrap-up ran out: the screen comes back, and the Start delay runs again in front of you.
+    private func endGrace() {
+        state.graceUntil = nil
+        if let left = state.graceCooldownLeft {
+            // The pause didn't run while you were wrapping up: pick it up where it stopped.
+            state.graceCooldownLeft = nil
+            let cdEnd = now.addingTimeInterval(left)
+            state.gateCooldownEnd = cdEnd
+            state.gateReadyAt = cdEnd.addingTimeInterval(max(1.5, secs(Double(config.gateDelaySeconds))))
+        } else if let ready = state.gateReadyAt {
+            let cdEnd = max(state.gateCooldownEnd ?? now, now)
+            state.gateReadyAt = max(ready, cdEnd.addingTimeInterval(max(1.5, secs(Double(config.gateDelaySeconds)))))
+        }
+        persist()
+    }
+
     func persist() {
         lastSave = Date()
         store.save(state)
@@ -232,6 +271,9 @@ final class Engine: ObservableObject {
         state.chain += 1
         state.lastTask = task
         state.pendingCheckIn = false
+        state.graceUsed = 0
+        state.graceUntil = nil
+        state.graceCooldownLeft = nil
         draftTask = ""; draftMinutes = nil; urgentMode = false
         clearGate()
         persist()
@@ -244,6 +286,18 @@ final class Engine: ObservableObject {
         log(event: "urgent", note: reason)
         startSession(task: "Urgent: \(reason)", minutes: config.urgentMinutes, kind: "urgent")
     }
+
+    /// Extensions earlier in this sitting, newest first: what you said you needed more time for.
+    func sittingExtensions(limit: Int = 4) -> [LogRecord] {
+        guard let start = state.sittingStart else { return [] }
+        return Array(store.readLog()
+            .filter { $0.type == "session" && ($0.chainIndex ?? 0) > 0 && $0.kind != "urgent"
+                && ($0.start ?? .distantPast) >= start.addingTimeInterval(-1) && !($0.task ?? "").isEmpty }
+            .suffix(limit).reversed())
+    }
+
+    /// Extensions already taken this sitting (segments after the first).
+    var extensionsThisSitting: Int { max(0, state.chain - 1) }
 
     /// From the check-in screen: wants more time. Goes to the gate (with escalated cooldown).
     func requestMoreTime() {
@@ -258,6 +312,8 @@ final class Engine: ObservableObject {
         if state.session != nil { finishSegment(endedBy: "done", at: now) }
         log(event: "done", note: nil)
         state.pendingCheckIn = false
+        state.graceUntil = nil
+        state.graceCooldownLeft = nil
         clearGate()
         persist()
         evaluate()
@@ -317,6 +373,9 @@ final class Engine: ObservableObject {
         state.pendingCheckIn = false
         state.overran = false
         state.colorRestored = false
+        state.graceUsed = 0
+        state.graceUntil = nil
+        state.graceCooldownLeft = nil
         clearGate()
         persist()
     }

@@ -55,6 +55,17 @@ struct SecondaryScreenView: View {
     }
 }
 
+/// "Give me 30 s to wrap up": hides the screen briefly so you can pause a video or save. Limited per block.
+struct GraceLink: View {
+    @ObservedObject var engine: Engine
+    var body: some View {
+        if engine.graceLeft > 0 {
+            Button("Give me \(engine.config.graceSeconds) s to wrap up (\(engine.graceLeft) left)") { engine.startGrace() }
+                .buttonStyle(.plain).foregroundStyle(T.text.opacity(0.6)).font(.system(size: 13))
+        }
+    }
+}
+
 private func clockString(_ d: Date) -> String {
     let f = DateFormatter(); f.dateFormat = "h:mm a"; return f.string(from: d)
 }
@@ -93,7 +104,11 @@ struct GateView: View {
                 .font(.system(size: 56, weight: .light, design: .rounded)).monospacedDigit()
                 .frame(maxWidth: .infinity)
             BigButton(title: "I'm done. Sleep the laptop") { engine.done() }
-            urgentLink
+            HStack {
+                GraceLink(engine: engine)
+                Spacer()
+                urgentLink
+            }
         }
     }
 
@@ -162,6 +177,8 @@ struct GateView: View {
                 Button("Never mind, sleep the laptop") { engine.done() }
                     .buttonStyle(.plain).foregroundStyle(T.text.opacity(0.6))
                 Spacer()
+                GraceLink(engine: engine)
+                Spacer()
                 urgentLink
             }
             .font(.system(size: 13))
@@ -226,30 +243,83 @@ struct GateView: View {
 
 struct CheckInView: View {
     @ObservedObject var engine: Engine
+    @State var confirming = false
     var body: some View {
         ZStack {
             OverlayBackground()
-            Card {
-                Text("Time's up.").font(.system(size: 36, weight: .bold, design: T.titleDesign))
-                VStack(alignment: .leading, spacing: 8) {
-                    if let t = engine.state.lastTask {
-                        Text("“\(t)”").font(.system(size: 20, weight: .medium))
+            if confirming { confirm } else { checkIn }
+        }
+    }
+
+    private var checkIn: some View {
+        Card {
+            Text("Time's up.").font(.system(size: 36, weight: .bold, design: T.titleDesign))
+            VStack(alignment: .leading, spacing: 8) {
+                if let t = engine.state.lastTask {
+                    Text("“\(t)”").font(.system(size: 20, weight: .medium))
+                }
+                Text("You've been on for \(Int(engine.sittingMinutes)) minutes this sitting. Did you finish what you came for?")
+                    .font(.system(size: 17)).foregroundStyle(T.text.opacity(0.7))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            BigButton(title: "Done. Sleep the laptop") { engine.done() }
+            BigButton(title: "I need more time", prominent: false) { confirming = true }
+            if engine.state.chain >= 1 {
+                let cd = engine.config.cooldown(forChain: engine.state.chain)
+                Text(cd > 0
+                     ? "Asking for more starts a \(Engine.fmt(Double(cd))) pause, then you get up to \(engine.maxMinutesNow) min."
+                     : "Asking for more gives you up to \(engine.maxMinutesNow) min. The next time costs a pause.")
+                    .font(.system(size: 13)).foregroundStyle(T.text.opacity(0.45))
+            }
+            GraceLink(engine: engine)
+        }
+    }
+
+    // "Are you sure?" with what you said the last few times you extended.
+    private var confirm: some View {
+        let recent = engine.sittingExtensions()
+        let n = engine.extensionsThisSitting
+        return Card {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Sure you need more?").font(.system(size: 32, weight: .bold, design: T.titleDesign))
+                Text(n > 0
+                     ? "You've already extended \(n) time\(n == 1 ? "" : "s") this sitting."
+                     : "This would be your first extension this sitting.")
+                    .font(.system(size: 16)).foregroundStyle(T.text.opacity(0.65))
+            }
+            BigButton(title: "No, I'm done. Sleep the laptop") { engine.done() }
+            BigButton(title: "Yes, I need more time", prominent: false) {
+                confirming = false
+                engine.requestMoreTime()
+            }
+            if !recent.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("EARLIER THIS SITTING")
+                        .font(.system(size: 11, weight: .semibold)).tracking(0.8)
+                        .foregroundStyle(T.text.opacity(0.4))
+                    ForEach(recent) { r in
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Circle().fill(T.accent.opacity(0.8)).frame(width: 6, height: 6)
+                                .alignmentGuide(.firstTextBaseline) { $0[.bottom] }
+                            Text(r.task ?? "").font(.system(size: 14)).lineLimit(1).truncationMode(.tail)
+                                .foregroundStyle(T.text.opacity(0.85))
+                            Spacer(minLength: 12)
+                            Text(Self.when(r.start)).font(.system(size: 12)).monospacedDigit()
+                                .foregroundStyle(T.text.opacity(0.45))
+                        }
                     }
-                    Text("You've been on for \(Int(engine.sittingMinutes)) minutes this sitting. Did you finish what you came for?")
-                        .font(.system(size: 17)).foregroundStyle(T.text.opacity(0.7))
-                        .fixedSize(horizontal: false, vertical: true)
                 }
-                BigButton(title: "Done. Sleep the laptop") { engine.done() }
-                BigButton(title: "I need more time", prominent: false) { engine.requestMoreTime() }
-                if engine.state.chain >= 1 {
-                    let cd = engine.config.cooldown(forChain: engine.state.chain)
-                    Text(cd > 0
-                         ? "Asking for more starts a \(Engine.fmt(Double(cd))) pause, then you get up to \(engine.maxMinutesNow) min."
-                         : "Asking for more gives you up to \(engine.maxMinutesNow) min. The next time costs a pause.")
-                        .font(.system(size: 13)).foregroundStyle(T.text.opacity(0.45))
-                }
+                .padding(16)
+                .background(RoundedRectangle(cornerRadius: 12).fill(T.text.opacity(0.05)))
             }
         }
+    }
+
+    private static func when(_ d: Date?) -> String {
+        guard let d else { return "" }
+        let f = DateFormatter()
+        f.dateFormat = "h:mm a"
+        return f.string(from: d)
     }
 }
 
@@ -261,8 +331,13 @@ struct HeadsUpView: View {
         HStack(spacing: 10) {
             Image(systemName: "hourglass").font(.system(size: 14, weight: .semibold))
             Text(text).font(.system(size: 13, weight: .medium)).lineLimit(2)
+            Spacer(minLength: 4)
+            // Grip: says "drag me". The whole banner drags; near a screen edge it sticks to it.
+            Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
+                .font(.system(size: 12, weight: .semibold)).foregroundStyle(T.text.opacity(0.45))
+                .help("Drag to move")
         }
-        .padding(.horizontal, 16).padding(.vertical, 12)
+        .padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 14).fill(T.card.opacity(0.97)))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(T.accent.opacity(0.6)))

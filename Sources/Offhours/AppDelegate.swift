@@ -6,6 +6,56 @@ final class OverlayWindow: NSWindow {
     override var canBecomeMain: Bool { true }
 }
 
+/// The heads-up banner: drag it anywhere; near a screen edge it sticks to that edge.
+/// It never takes focus from what you're doing.
+final class DraggablePanel: NSPanel {
+    private var grab: NSPoint?
+    override var canBecomeKey: Bool { false }
+
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown:
+            grab = NSEvent.mouseLocation.applying(.init(translationX: -frame.origin.x, y: -frame.origin.y))
+            NSCursor.closedHand.push()
+        case .leftMouseDragged:
+            if let g = grab {
+                let m = NSEvent.mouseLocation
+                setFrameOrigin(NSPoint(x: m.x - g.x, y: m.y - g.y))
+            }
+        case .leftMouseUp:
+            if grab != nil { NSCursor.pop() }
+            grab = nil
+            snapToEdges(animated: true)
+        default:
+            super.sendEvent(event)
+        }
+    }
+
+    /// Near an edge (within `reach`), it sticks to that edge. Dropped further in, it stays where you left it.
+    func snapToEdges(animated: Bool) {
+        let center = NSPoint(x: frame.midX, y: frame.midY)
+        guard let scr = NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? NSScreen.main else { return }
+        let vf = scr.visibleFrame
+        let reach: CGFloat = 80, mx: CGFloat = 16, my: CGFloat = 12
+        var o = frame.origin
+        // Keep it on screen first.
+        o.x = min(max(o.x, vf.minX + mx), vf.maxX - frame.width - mx)
+        o.y = min(max(o.y, vf.minY + my), vf.maxY - frame.height - my)
+        if o.x - vf.minX < reach { o.x = vf.minX + mx }
+        else if vf.maxX - (o.x + frame.width) < reach { o.x = vf.maxX - frame.width - mx }
+        if o.y - vf.minY < reach { o.y = vf.minY + my }
+        else if vf.maxY - (o.y + frame.height) < reach { o.y = vf.maxY - frame.height - my }
+        guard o != frame.origin else { return }
+        setFrame(NSRect(origin: o, size: frame.size), display: true, animate: animated)
+    }
+
+    /// Top-right of the main display: where the banner always starts.
+    static func defaultOrigin(size: NSSize) -> NSPoint {
+        let vf = (NSScreen.screens.first ?? NSScreen.main)?.visibleFrame ?? .zero
+        return NSPoint(x: vf.maxX - size.width - 16, y: vf.maxY - size.height - 12)
+    }
+}
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let simulate: Bool
@@ -147,23 +197,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: heads-up banner
 
+    private let headsUpSize = NSSize(width: 380, height: 58)
+
     private func updateHeadsUp() {
         let text = overlays.isEmpty ? engine.headsUp : nil
         guard text != headsUpText else { return }
         headsUpText = text
-        headsUpPanel?.orderOut(nil)
-        headsUpPanel = nil
-        guard let text, let scr = NSScreen.screens.first else { return }
-        let size = NSSize(width: 380, height: 58)
-        let vf = scr.visibleFrame
-        let p = NSPanel(contentRect: NSRect(x: vf.maxX - size.width - 16, y: vf.maxY - size.height - 12,
-                                            width: size.width, height: size.height),
-                        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        guard let text else {
+            headsUpPanel?.orderOut(nil)
+            headsUpPanel = nil
+            return
+        }
+        // Reuse the panel while it's up, so a drag isn't undone when the countdown text changes.
+        if let p = headsUpPanel, let host = p.contentView as? NSHostingView<HeadsUpView> {
+            host.rootView = HeadsUpView(text: text)
+            return
+        }
+        let p = DraggablePanel(contentRect: NSRect(origin: DraggablePanel.defaultOrigin(size: headsUpSize), size: headsUpSize),
+                               styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.level = .statusBar
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = true
-        p.ignoresMouseEvents = true
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         p.contentView = NSHostingView(rootView: HeadsUpView(text: text))
         p.orderFrontRegardless()

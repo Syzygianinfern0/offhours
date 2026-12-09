@@ -5,8 +5,8 @@ A macOS menu-bar app that makes after-hours laptop use deliberate.
 Outside work hours (weekdays 8:30 AM – 4:30 PM; weekends are all off-hours) and only when you're on your home network:
 
 1. **Gate.** Opening or unlocking the laptop puts up a full-screen prompt: *What are you here to do?* and *For how long?* The Start button waits 15 seconds.
-2. **Session.** A countdown sits in the menu bar. Two minutes before the end, a small banner appears in the corner.
-3. **Check-in.** When time runs out, a full-screen check-in offers **Done, sleep the laptop** (the main button) or **I need more time**.
+2. **Session.** A countdown sits in the menu bar. Two minutes before the end, a small banner appears in the corner. Drag it by the ✥ handle anywhere. Dropped near a screen edge it sticks to that edge; further in, it stays where you drop it. Each new banner starts in the top-right again.
+3. **Check-in.** When time runs out, a full-screen check-in offers **Done, sleep the laptop** (the main button) or **I need more time**. *I need more time* first asks *Sure you need more?*, with how many times you've already extended this sitting and what you said you needed the time for each of those times.
 4. **Escalation.** Each extension in the same sitting costs more:
 
    | Segment in this sitting | Pause before the form | Longest you can pick |
@@ -27,6 +27,7 @@ If you're home at 4:30 PM, you get a heads-up at 4:28 and the gate at 4:30.
 
 - While a prompt is up, the Dock, menu bar, and Cmd-Tab are disabled, and the prompt covers every display.
 - **Force quit does nothing useful.** launchd restarts the app within seconds, and the gate's timers are restored from disk. Each restart is logged.
+- **Wrap up** (on every full-screen prompt): *Give me 30 s to wrap up* hides the prompt for 30 seconds so you can pause a video or save something, then it comes back on its own (and the Start button waits again). A pause (*Take a breath*) is frozen while you wrap up, so it doesn't get shorter. Twice per prompt; the count resets when you start a session. Logged.
 - **Urgent** (on the gate and on the pause screen): skips the pause. You type *this is genuinely urgent* plus a reason. It gives you 20 min, is limited to 2 per day, and is logged.
 - **Pause** (30 min / 1 hr / 2 hr): a 2-minute wait, a typed sentence, and a reason. Logged.
 - **Settings:** a 60-second wait, a typed sentence, and a reason. Logged.
@@ -57,7 +58,7 @@ Time runs 10× faster (1 "minute" = 6 s), it pretends you're home after hours, a
 ## Files
 
 `~/Library/Application Support/Offhours/`
-- `config.json`: rules. The escalation tables (`cooldownSeconds`, `maxMinutes`) are only editable here.
+- `config.json`: rules. The escalation tables (`cooldownSeconds`, `maxMinutes`) and the wrap-up length and count (`graceSeconds`, `gracePerBlock`) are only editable here.
 - `state.json`: current session and timers (this is why force quit doesn't reset anything).
 - `log.jsonl`: one line per session and event.
 

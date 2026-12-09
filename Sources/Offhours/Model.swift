@@ -34,6 +34,10 @@ struct Config: Codable {
     var pauseFrictionSeconds = 120
     var pauseMaxMinutes = 120
     var headsUpMinutes = 2
+    /// "Wrap up" on a blocking screen hides it this long (to pause a video, save, close things).
+    var graceSeconds = 30
+    /// How many wrap-ups each block allows. Resets when a session starts or the sitting ends.
+    var gracePerBlock = 2
     var theme = "ember"
 
     init() {}
@@ -57,6 +61,8 @@ struct Config: Codable {
         pauseFrictionSeconds = try c.decodeIfPresent(Int.self, forKey: .pauseFrictionSeconds) ?? d.pauseFrictionSeconds
         pauseMaxMinutes = try c.decodeIfPresent(Int.self, forKey: .pauseMaxMinutes) ?? d.pauseMaxMinutes
         headsUpMinutes = try c.decodeIfPresent(Int.self, forKey: .headsUpMinutes) ?? d.headsUpMinutes
+        graceSeconds = try c.decodeIfPresent(Int.self, forKey: .graceSeconds) ?? d.graceSeconds
+        gracePerBlock = try c.decodeIfPresent(Int.self, forKey: .gracePerBlock) ?? d.gracePerBlock
         theme = try c.decodeIfPresent(String.self, forKey: .theme) ?? d.theme
         sanitize()
     }
@@ -73,6 +79,8 @@ struct Config: Codable {
         pauseMaxMinutes = max(5, pauseMaxMinutes)
         workStart = min(max(0, workStart), 1439)
         workEnd = min(max(0, workEnd), 1440)
+        graceSeconds = min(max(5, graceSeconds), 120)
+        gracePerBlock = min(max(0, gracePerBlock), 5)
     }
 
     func cooldown(forChain i: Int) -> Int { cooldownSeconds.isEmpty ? 0 : cooldownSeconds[min(i, cooldownSeconds.count - 1)] }
@@ -110,6 +118,12 @@ struct PersistedState: Codable {
     var colorRestored = false
     /// Offhours itself switched grayscale on (so it never turns off a filter you set yourself).
     var weGrayed = false
+    /// A blocking screen is hidden for a short wrap-up until this time.
+    var graceUntil: Date?
+    /// Wrap-ups used on the current block.
+    var graceUsed = 0
+    /// Pause time that was still owed when the wrap-up began. The pause is frozen during a wrap-up.
+    var graceCooldownLeft: TimeInterval?
 
     init() {}
 
@@ -131,6 +145,9 @@ struct PersistedState: Codable {
         overran = try c.decodeIfPresent(Bool.self, forKey: .overran) ?? false
         colorRestored = try c.decodeIfPresent(Bool.self, forKey: .colorRestored) ?? false
         weGrayed = try c.decodeIfPresent(Bool.self, forKey: .weGrayed) ?? false
+        graceUntil = try c.decodeIfPresent(Date.self, forKey: .graceUntil)
+        graceUsed = try c.decodeIfPresent(Int.self, forKey: .graceUsed) ?? 0
+        graceCooldownLeft = try c.decodeIfPresent(TimeInterval.self, forKey: .graceCooldownLeft)
     }
 }
 
@@ -147,7 +164,7 @@ struct LogRecord: Codable, Identifiable {
     var plannedMinutes: Int?
     var chainIndex: Int?
     var endedBy: String?
-    var event: String?            // "urgent" | "pause" | "settings" | "relaunch" | "done"
+    var event: String?            // "urgent" | "pause" | "settings" | "relaunch" | "done" | "grace"
     var note: String?
 
     var actualMinutes: Double {
