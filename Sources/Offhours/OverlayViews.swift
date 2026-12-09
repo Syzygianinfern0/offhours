@@ -85,7 +85,9 @@ struct GateView: View {
             if engine.urgentMode {
                 urgent
             } else if let cdEnd = engine.state.gateCooldownEnd, cdEnd > engine.now {
-                cooldown(until: cdEnd)
+                cooldown(left: cdEnd.timeIntervalSince(engine.now))
+            } else if engine.state.gateCooldownEnd == nil, engine.pendingCooldown > 0 {
+                cooldown(left: engine.pendingCooldown)   // not started yet: waits until you look
             } else {
                 form
             }
@@ -94,13 +96,13 @@ struct GateView: View {
     }
 
     // Cooldown: nothing to do but breathe (or leave).
-    private func cooldown(until end: Date) -> some View {
+    private func cooldown(left: TimeInterval) -> some View {
         Card {
             Text("Take a breath.").font(.system(size: 34, weight: .bold, design: T.titleDesign))
             Text("You've been on for \(Int(engine.sittingMinutes)) minutes this sitting. Before you decide to keep going, sit with it for a moment.\n\nIs this still what you want to be doing tonight?")
                 .font(.system(size: 17)).foregroundStyle(T.text.opacity(0.75))
                 .fixedSize(horizontal: false, vertical: true)
-            Text({ let r = Int(end.timeIntervalSince(engine.now).rounded(.up)); return String(format: "%d:%02d", r / 60, r % 60) }())
+            Text({ let r = Int(left.rounded(.up)); return String(format: "%d:%02d", r / 60, r % 60) }())
                 .font(.system(size: 56, weight: .light, design: .rounded)).monospacedDigit()
                 .frame(maxWidth: .infinity)
             BigButton(title: "I'm done. Sleep the laptop") { engine.done() }
@@ -126,7 +128,8 @@ struct GateView: View {
         return m == -1 ? min(engine.draftCustom, maxM) : min(m, maxM)
     }
     private var readyIn: TimeInterval {
-        max(0, (engine.state.gateReadyAt ?? engine.now).timeIntervalSince(engine.now))
+        guard let ready = engine.state.gateReadyAt else { return engine.startDelay }   // not started yet
+        return max(0, ready.timeIntervalSince(engine.now))
     }
     private var taskOK: Bool { engine.draftTask.trimmingCharacters(in: .whitespaces).count >= engine.config.minTaskChars }
     private var canStart: Bool { readyIn <= 0 && taskOK && chosen != nil }

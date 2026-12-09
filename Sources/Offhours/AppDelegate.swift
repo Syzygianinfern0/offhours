@@ -130,6 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func tick() {
         engine.tick()
+        watchForLook()
         updateStatusTitle()
         updateHeadsUp()
         enforceOverlay()
@@ -156,8 +157,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func showOverlay(_ s: Engine.Screen) {
         overlays.forEach { $0.orderOut(nil) }
         overlays = []
+        promptShownAt = s == .none ? nil : Date()
         guard s != .none else {
             NSApp.presentationOptions = []
+            updateHeadsUp()   // a wrap-up's banner shows right away, not at the next tick
             return
         }
         let screens = NSScreen.screens
@@ -205,6 +208,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if NSApp.isActive && NSApp.presentationOptions.isEmpty { applyKioskOptions() }
         overlays.forEach { $0.orderFrontRegardless() }
         if let main = overlays.first, !main.isKeyWindow { main.makeKey() }
+    }
+
+    // MARK: noticing that you're looking
+
+    private var promptShownAt: Date?
+    /// When the screen last became awake and unlocked.
+    private var screenInUseSince: Date?
+
+    /// A prompt's countdowns start only once you're actually at it: the display is awake, the
+    /// screen is unlocked, and you've touched the keyboard or trackpad since the prompt appeared.
+    /// Waking the laptop puts the prompt up behind the lock screen, so without this its timer
+    /// would already be running while you unlock.
+    private func watchForLook() {
+        let t = Date()
+        guard Self.screenInUse else { screenInUseSince = nil; return }
+        if screenInUseSince == nil { screenInUseSince = t }
+        guard !overlays.isEmpty, !engine.promptSeen, let shown = promptShownAt, let inUse = screenInUseSince else { return }
+        let idle = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!)
+        if t.addingTimeInterval(-idle) > max(shown, inUse) { engine.markPromptSeen() }
+    }
+
+    private static var screenInUse: Bool {
+        if CGDisplayIsAsleep(CGMainDisplayID()) != 0 { return false }
+        let d = CGSessionCopyCurrentDictionary() as? [String: Any]
+        if (d?["CGSSessionScreenIsLocked"] as? Bool) == true { return false }
+        if (d?[kCGSessionOnConsoleKey as String] as? Bool) == false { return false }
+        return true
     }
 
     // MARK: heads-up banner

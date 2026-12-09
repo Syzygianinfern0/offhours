@@ -36,6 +36,10 @@ final class Engine: ObservableObject {
     var lastHarborPoll = Date.distantPast
     var harborPolling = false
 
+    /// The current prompt has been looked at: the screen is awake and unlocked and you've touched
+    /// the keyboard or trackpad since it appeared. The pause and the Start delay only run after that.
+    private(set) var promptSeen = false
+
     private var lastTick = Date()
     private var lastSave = Date.distantPast
     private var awayStart: Date?
@@ -64,6 +68,9 @@ final class Engine: ObservableObject {
     }
 
     // MARK: time helpers
+
+    /// Actions run between 1 s ticks: anchor their deadlines to the moment you clicked, not the last tick.
+    func stampNow() { now = Date() }
 
     func secs(minutes: Double) -> TimeInterval { minutes * 60 / scale }
     func secs(_ s: Double) -> TimeInterval { s / scale }
@@ -222,18 +229,30 @@ final class Engine: ObservableObject {
     private func set(_ s: Screen) {
         if screen != s {
             screen = s
+            promptSeen = false
             state.overlayVisible = s != .none
             persist()
             onScreenChange?(s)
         }
     }
 
+    /// The pause the gate will show, in real seconds, before its countdown has started.
+    var pendingCooldown: TimeInterval {
+        state.graceCooldownLeft ?? secs(Double(config.cooldown(forChain: state.chain)))
+    }
+    /// How long the Start button waits once the pause is over.
+    var startDelay: TimeInterval { max(1.5, secs(Double(config.gateDelaySeconds))) }
+
+    /// Starts the gate's countdowns, but only once you've looked at it (see `promptSeen`).
+    /// Until then the gate shows the full pause and Start delay, frozen.
     private func prepareGate() {
-        guard state.gateCooldownEnd == nil else { return }
-        let cd = Double(config.cooldown(forChain: state.chain))
-        let cdEnd = now.addingTimeInterval(secs(cd))
+        guard state.gateCooldownEnd == nil, promptSeen else { return }
+        let cd = pendingCooldown
+        state.graceCooldownLeft = nil
+        stampNow()
+        let cdEnd = now.addingTimeInterval(cd)
         state.gateCooldownEnd = cdEnd
-        state.gateReadyAt = cdEnd.addingTimeInterval(max(1.5, secs(Double(config.gateDelaySeconds))))
+        state.gateReadyAt = cdEnd.addingTimeInterval(startDelay)
         persist()
     }
 
@@ -242,31 +261,40 @@ final class Engine: ObservableObject {
         state.gateReadyAt = nil
     }
 
+    /// Stop the gate's countdowns, keeping any pause still owed. They start again (and the Start
+    /// delay runs in full) the next time you look at the gate.
+    private func pauseGateCountdown() {
+        guard let cd = state.gateCooldownEnd else { return }
+        state.graceCooldownLeft = max(0, cd.timeIntervalSince(Date()))
+        clearGate()
+        persist()
+    }
+
+    /// The app saw you at the screen with a prompt up.
+    func markPromptSeen() {
+        guard screen != .none, !promptSeen else { return }
+        promptSeen = true
+        evaluate()
+    }
+
     /// Hide the blocking screen for a short wrap-up (pause a video, save work). Limited per block.
     func startGrace() {
         guard screen != .none, graceLeft > 0 else { return }
+        stampNow()
         state.graceUsed += 1
         state.graceUntil = now.addingTimeInterval(secs(Double(config.graceSeconds)))
-        if let cd = state.gateCooldownEnd, cd > now { state.graceCooldownLeft = cd.timeIntervalSince(now) }
+        pauseGateCountdown()
         urgentMode = false
         log(event: "grace", note: screen == .checkIn ? "check-in" : "gate")
         persist()
         evaluate()
     }
 
-    /// The wrap-up ran out: the screen comes back, and the Start delay runs again in front of you.
+    /// The wrap-up ran out: the screen comes back. The pause picks up where it stopped and the
+    /// Start delay runs again, both once you look at the screen.
     private func endGrace() {
         state.graceUntil = nil
-        if let left = state.graceCooldownLeft {
-            // The pause didn't run while you were wrapping up: pick it up where it stopped.
-            state.graceCooldownLeft = nil
-            let cdEnd = now.addingTimeInterval(left)
-            state.gateCooldownEnd = cdEnd
-            state.gateReadyAt = cdEnd.addingTimeInterval(max(1.5, secs(Double(config.gateDelaySeconds))))
-        } else if let ready = state.gateReadyAt {
-            let cdEnd = max(state.gateCooldownEnd ?? now, now)
-            state.gateReadyAt = max(ready, cdEnd.addingTimeInterval(max(1.5, secs(Double(config.gateDelaySeconds)))))
-        }
+        promptSeen = false
         persist()
     }
 
@@ -281,6 +309,7 @@ final class Engine: ObservableObject {
 
     func startSession(task: String, minutes: Int, kind: String = "normal") {
         let m = kind == "urgent" ? minutes : min(minutes, maxMinutesNow)
+        stampNow()
         state.session = Session(task: task, kind: kind, start: now,
                                 end: now.addingTimeInterval(secs(minutes: Double(m))),
                                 plannedMinutes: m, chainIndex: state.chain)
@@ -327,12 +356,17 @@ final class Engine: ObservableObject {
     func requestMoreTime() {
         state.overran = true
         state.pendingCheckIn = false
+        state.graceCooldownLeft = nil
         clearGate()
         evaluate()
+        // You just clicked on the screen, so you're looking at it: the pause starts now.
+        markPromptSeen()
     }
 
     /// "I'm done": end any session and sleep the display.
     func done() {
+        stampNow()
+        promptSeen = false
         if state.session != nil { finishSegment(endedBy: "done", at: now) }
         endHandoff(reason: "done for tonight")
         log(event: "done", note: nil)
@@ -348,6 +382,7 @@ final class Engine: ObservableObject {
 
     func pause(minutes: Int, reason: String) {
         let m = min(minutes, config.pauseMaxMinutes)
+        stampNow()
         state.pausedUntil = now.addingTimeInterval(secs(minutes: Double(m)))
         log(event: "pause", note: "\(m) min: \(reason)")
         persist()
@@ -364,8 +399,11 @@ final class Engine: ObservableObject {
 
     // MARK: away tracking
 
+    /// Lid closed, locked, or screen asleep. A countdown on the gate stops until you look again.
     func awayBegan() {
         if awayStart == nil { awayStart = Date() }
+        promptSeen = false
+        pauseGateCountdown()
     }
 
     func awayEnded() {
@@ -375,12 +413,8 @@ final class Engine: ObservableObject {
         let t = Date()
         if t.timeIntervalSince(a) >= breakSeconds {
             resetSitting(endedBy: "putAway", at: a)
-        } else if let ready = state.gateReadyAt {
-            // Short absence: the Start delay always runs again in front of you.
-            let cdEnd = max(state.gateCooldownEnd ?? t, t)
-            state.gateReadyAt = max(ready, cdEnd.addingTimeInterval(max(1.5, secs(Double(config.gateDelaySeconds)))))
-            persist()
         }
+        // Short absence: the countdown was stopped in awayBegan, and starts again when you look.
         tick()
     }
 

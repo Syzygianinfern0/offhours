@@ -98,6 +98,7 @@ extension Engine {
     /// Stop the session's clock, sleep the screen, and keep the Mac awake while the agent works.
     func handOff() {
         guard let s = state.session else { return }
+        stampNow()
         let left = max(0, s.end.timeIntervalSince(now))
         finishSegment(endedBy: "handoff", at: now)
         state.handoff = Handoff(task: s.task, kind: s.kind, plannedMinutes: s.plannedMinutes,
@@ -115,6 +116,7 @@ extension Engine {
     /// Back at the laptop: the session continues with the time that was left.
     func resumeHandoff() {
         guard let h = state.handoff else { return }
+        stampNow()
         state.handoff = nil
         log(event: "handoffBack", note: "agent time \(Self.fmt(now.timeIntervalSince(h.since))), \(chatSummary)")
         let left = max(h.remaining, secs(30))

@@ -140,7 +140,8 @@ struct PersistedState: Codable {
     var graceUntil: Date?
     /// Wrap-ups used on the current block.
     var graceUsed = 0
-    /// Pause time that was still owed when the wrap-up began. The pause is frozen during a wrap-up.
+    /// Pause time still owed while the gate's countdown is stopped (during a wrap-up, while away,
+    /// or before you've looked at the gate again).
     var graceCooldownLeft: TimeInterval?
 
     init() {}
