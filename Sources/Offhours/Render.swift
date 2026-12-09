@@ -26,15 +26,15 @@ enum Renderer {
         engine.state.chain = 1
         save(CheckInView(engine: engine), "checkin", dir, size: NSSize(width: 1280, height: 800))
         save(CheckInView(engine: engine, confirming: true), "checkin-confirm", dir, size: NSSize(width: 1280, height: 800))
-        save(HeadsUpView(text: "2m left · Reply to customer emails"), "headsup", dir, size: NSSize(width: 380, height: 58))
+        save(HeadsUpView(text: "2m left · Book flights for the conference"), "headsup", dir, size: NSSize(width: 380, height: 58))
         save(FrictionView(title: "Change your rules?", explanation: "You set these rules when you were thinking clearly. Wait it out, then say why.",
                           phrase: "I am changing my rules on purpose", seconds: 60, onPass: { _ in }, onCancel: {}),
              "friction", dir, size: nil)
         renderHandoff(engine, dir)
         let now = Date()
         let demo: [LogRecord] = [
-            LogRecord(type: "session", at: now, task: "Reply to customer emails", kind: "normal", start: now.addingTimeInterval(-7200), end: now.addingTimeInterval(-5400), plannedMinutes: 30, chainIndex: 0, endedBy: "timeUp"),
-            LogRecord(type: "session", at: now, task: "Reply to customer emails", kind: "normal", start: now.addingTimeInterval(-5400), end: now.addingTimeInterval(-4500), plannedMinutes: 15, chainIndex: 1, endedBy: "done"),
+            LogRecord(type: "session", at: now, task: "Book flights for the conference", kind: "normal", start: now.addingTimeInterval(-7200), end: now.addingTimeInterval(-5400), plannedMinutes: 30, chainIndex: 0, endedBy: "timeUp"),
+            LogRecord(type: "session", at: now, task: "Book flights for the conference", kind: "normal", start: now.addingTimeInterval(-5400), end: now.addingTimeInterval(-4500), plannedMinutes: 15, chainIndex: 1, endedBy: "done"),
             LogRecord(type: "session", at: now, task: "Order groceries", kind: "normal", start: now.addingTimeInterval(-3000), end: now.addingTimeInterval(-2400), plannedMinutes: 15, chainIndex: 0, endedBy: "putAway"),
             LogRecord(type: "event", at: now, event: "urgent", note: "lease renewal deadline"),
         ]
@@ -83,7 +83,7 @@ enum Renderer {
             Theme.current = t
             engine.state = PersistedState()
             engine.tick()
-            engine.draftTask = "Reply to customer emails"
+            engine.draftTask = "Book flights for the conference"
             engine.draftMinutes = 30
             engine.state.gateCooldownEnd = engine.now.addingTimeInterval(-1)
             engine.state.gateReadyAt = engine.now.addingTimeInterval(-1)
@@ -92,14 +92,14 @@ enum Renderer {
             engine.draftTask = ""; engine.draftMinutes = nil
             engine.state.chain = 3
             engine.state.sittingStart = engine.now.addingTimeInterval(-6 * 52)
-            engine.state.lastTask = "Reply to customer emails"
+            engine.state.lastTask = "Book flights for the conference"
             engine.state.gateCooldownEnd = engine.now.addingTimeInterval(147)
             save(GateView(engine: engine), "\(t.id)-cooldown", dir, size: size)
 
             engine.state.chain = 1
             engine.state.sittingStart = engine.now.addingTimeInterval(-6 * 31)
             save(CheckInView(engine: engine), "\(t.id)-checkin", dir, size: size)
-            save(HeadsUpView(text: "2m left · Reply to customer emails"), "\(t.id)-headsup", dir, size: NSSize(width: 380, height: 58))
+            save(HeadsUpView(text: "2m left · Book flights for the conference"), "\(t.id)-headsup", dir, size: NSSize(width: 380, height: 58))
         }
     }
 

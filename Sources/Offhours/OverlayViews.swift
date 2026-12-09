@@ -191,7 +191,7 @@ struct GateView: View {
     }
 
     private var placeholder: String {
-        lastTask != nil ? "Type it again, or what you're doing now" : "e.g. Reply to customer emails"
+        lastTask != nil ? "Type it again, or what you're doing now" : "e.g. Book flights for the conference"
     }
 
     private var headline: String {
