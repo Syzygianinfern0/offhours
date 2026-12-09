@@ -14,8 +14,8 @@ enum Renderer {
 
         engine.state.chain = 2
         engine.state.sittingStart = engine.now.addingTimeInterval(-6 * 7)
-        engine.state.lastTask = "Testing out the offhours app, then buy retinol and also reply to the landlord"
-        engine.draftTask = "Finish the retinol order and a much longer description that keeps going past the edge"
+        engine.state.lastTask = "Order groceries for the week, then reply to the email about the lease renewal"
+        engine.draftTask = "Finish the grocery order and a much longer description that keeps going past the edge"
         engine.state.gateCooldownEnd = engine.now.addingTimeInterval(12)
         save(GateView(engine: engine), "cooldown", dir, size: NSSize(width: 1280, height: 800))
 
@@ -36,7 +36,7 @@ enum Renderer {
             LogRecord(type: "session", at: now, task: "Reply to customer emails", kind: "normal", start: now.addingTimeInterval(-7200), end: now.addingTimeInterval(-5400), plannedMinutes: 30, chainIndex: 0, endedBy: "timeUp"),
             LogRecord(type: "session", at: now, task: "Reply to customer emails", kind: "normal", start: now.addingTimeInterval(-5400), end: now.addingTimeInterval(-4500), plannedMinutes: 15, chainIndex: 1, endedBy: "done"),
             LogRecord(type: "session", at: now, task: "Order groceries", kind: "normal", start: now.addingTimeInterval(-3000), end: now.addingTimeInterval(-2400), plannedMinutes: 15, chainIndex: 0, endedBy: "putAway"),
-            LogRecord(type: "event", at: now, event: "urgent", note: "landlord"),
+            LogRecord(type: "event", at: now, event: "urgent", note: "lease renewal deadline"),
         ]
         save(SummaryView(records: demo), "summary", dir, size: nil)
         save(SettingsView(engine: engine, reason: "", onClose: {}), "settings", dir, size: nil)
