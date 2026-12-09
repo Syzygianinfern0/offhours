@@ -32,23 +32,24 @@ Want the same thing on your phone? [Brain Rot Auto](https://github.com/Syzygiani
 
 ## Quick start
 
-You'll need macOS 14 or later and the Xcode command line tools (`xcode-select --install`).
+You'll need macOS 14 or later, on Apple Silicon or Intel. Paste this into Terminal to install the latest release:
 
-Try it first in a sped-up simulation (one minute takes 6 seconds, and it pretends you're home after hours):
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/Syzygianinfern0/offhours/main/scripts/get.sh)
+```
+
+It starts at login and asks you to confirm your home network the first time. Prefer to download it yourself? Grab `Offhours.zip` from the [latest release](https://github.com/Syzygianinfern0/offhours/releases/latest), unzip it, and run `./install.sh` inside the folder.
+
+Want to try it before it starts guarding your evenings? Build it from source (you'll need the Xcode command line tools, `xcode-select --install`) and run the sped-up simulation, where a minute takes 6 seconds and it pretends you're home after hours:
 
 ```bash
 git clone https://github.com/Syzygianinfern0/offhours.git
 cd offhours
-./scripts/simulate.sh
+./scripts/simulate.sh     # try it
+./scripts/install.sh      # or build and install it for real
 ```
 
-Happy with it? Install it for real. It starts at login and asks you to confirm your home network the first time:
-
-```bash
-./scripts/install.sh
-```
-
-If it ever gets in your way, use *Urgent* on the prompt, or run `launchctl bootout gui/$(id -u)/local.offhours` from a terminal. `./scripts/uninstall.sh` removes it, after a 3-minute wait.
+If it ever gets in your way, use *Urgent* on the prompt, or run `launchctl bootout gui/$(id -u)/local.offhours` from a terminal. To remove it, run `uninstall.sh` (in the release folder or `scripts/`), which makes you wait 3 minutes first.
 
 ## Learn more
 
