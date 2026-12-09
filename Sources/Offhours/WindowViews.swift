@@ -235,7 +235,7 @@ struct SummaryView: View {
     }
     private func label(_ r: LogRecord) -> String {
         let ext = (r.chainIndex ?? 0) > 0 ? "extension \(r.chainIndex!)" : "first"
-        let how = ["timeUp": "ran out", "done": "ended early", "putAway": "closed laptop", "workHours": "work started"][r.endedBy ?? ""] ?? (r.endedBy ?? "")
+        let how = ["timeUp": "ran out", "done": "ended early", "handoff": "handed off to an agent", "putAway": "closed laptop", "workHours": "work started"][r.endedBy ?? ""] ?? (r.endedBy ?? "")
         return r.kind == "urgent" ? "urgent · \(how)" : "\(ext) · \(how)"
     }
 }
@@ -321,11 +321,17 @@ struct ControlWindowView: View {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(status()).font(.title2.bold())
-                    if let t = engine.state.session?.task { Text("“\(t)”").foregroundStyle(.secondary).lineLimit(2) }
+                    if let t = engine.state.session?.task ?? engine.state.handoff?.task { Text("“\(t)”").foregroundStyle(.secondary).lineLimit(2) }
                 }
             }
             if engine.state.session != nil {
-                Button("Done for now · sleep laptop", action: onDone).controlSize(.large)
+                HStack {
+                    if engine.canHandOff {
+                        Button("Hand off to my agent") { engine.handOff() }.controlSize(.large)
+                            .help("Pauses your timer and turns the screen off while an agent works. When you come back, Offhours shows whether it's done.")
+                    }
+                    Button("Done for now · sleep laptop", action: onDone).controlSize(.large)
+                }
             }
             if engine.wantsGray {
                 GroupBox {

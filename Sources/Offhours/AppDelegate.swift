@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let home = HomeDetector()
     private(set) var engine: Engine!
     private var activity: NSObjectProtocol?
+    private let keepAwake = KeepAwake()
 
     private var statusItem: NSStatusItem!
     private var overlays: [NSWindow] = []
@@ -53,6 +54,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         engine.onScreenChange = { [weak self] s in self?.showOverlay(s) }
         engine.onSleepDisplay = { [weak self] in self?.sleepDisplay() }
+        engine.onKeepAwake = { [weak self] on in
+            guard let self, !self.simulate else { return }
+            self.keepAwake.set(on)
+        }
 
         observeSystem()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
@@ -83,7 +88,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func updateStatusTitle() {
         guard let b = statusItem.button else { return }
         let prefix = simulate ? "SIM " : ""
-        if let r = engine.remaining, engine.state.session != nil {
+        if let h = engine.state.handoff {
+            b.title = "\(prefix)\(Engine.fmt(h.remaining))"
+            b.image = NSImage(systemSymbolName: "figure.walk", accessibilityDescription: "Offhours: handed off")
+        } else if let r = engine.remaining, engine.state.session != nil {
             b.title = "\(prefix)\(Engine.fmt(r))"
             b.image = NSImage(systemSymbolName: "hourglass", accessibilityDescription: "Offhours")
         } else {
@@ -114,7 +122,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             w.isReleasedWhenClosed = false
             let root: AnyView
             if i == 0 {
-                root = s == .gate ? AnyView(GateView(engine: engine)) : AnyView(CheckInView(engine: engine))
+                switch s {
+                case .gate: root = AnyView(GateView(engine: engine))
+                case .handoff: root = AnyView(HandoffView(engine: engine))
+                default: root = AnyView(CheckInView(engine: engine))
+                }
             } else {
                 root = AnyView(SecondaryScreenView())
             }
@@ -224,7 +236,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(disabled(statusLine()))
         if let s = engine.state.session {
             menu.addItem(disabled("“\(s.task)”"))
+            if engine.canHandOff {
+                menu.addItem(item("Hand off to my agent · pause my timer", #selector(handOff)))
+            }
             menu.addItem(item("Done for now · sleep laptop", #selector(doneNow)))
+        }
+        if let h = engine.state.handoff {
+            menu.addItem(disabled("“\(h.task)”"))
+            menu.addItem(item("Pick up where I left off", #selector(resumeHandoff)))
+            menu.addItem(item("Done for tonight · sleep laptop", #selector(doneNow)))
         }
         if engine.wantsGray {
             menu.addItem(item("Bring back color", #selector(bringBackColor)))
@@ -257,6 +277,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if engine.isPaused, let u = engine.state.pausedUntil { return "Paused until \(Self.time(u))" }
         if engine.isWorkTime { return "Work hours · no prompts" }
         if !engine.isHome { return "Not at home · no prompts" }
+        if let h = engine.state.handoff { return "Handed off · \(Engine.fmt(h.remaining)) left" }
         if let r = engine.remaining, engine.state.session != nil { return "\(Engine.fmt(r)) left" }
         return "Off hours at home"
     }
@@ -271,6 +292,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func doneNow() { engine.done() }
+    @objc func handOff() { engine.handOff() }
+    @objc func resumeHandoff() { engine.resumeHandoff() }
     @objc func bringBackColor() { engine.bringBackColor() }
     @objc private func openDataFolder() { NSWorkspace.shared.open(store.dir) }
     @objc private func simToggleHome() { engine.simHome.toggle(); tick() }

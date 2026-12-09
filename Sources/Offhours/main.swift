@@ -12,6 +12,13 @@ MainActor.assumeIsolated {
         Renderer.run(to: CommandLine.arguments[i + 1])
         exit(0)
     }
+    // Diagnostic: what Offhours sees in Harbor's chats (read-only).
+    if CommandLine.arguments.contains("--harbor-status") {
+        guard let snap = Harbor.read() else { print("Can't read \(Harbor.sessionsURL.path)"); exit(1) }
+        print("Harbor saved \(Int(-snap.savedAt.timeIntervalSinceNow))s ago")
+        for c in snap.chats where c.state != .stopped { print("\(c.state)\t\(c.host)\t\(c.name)") }
+        exit(0)
+    }
     let delegate = AppDelegate(simulate: CommandLine.arguments.contains("--simulate"))
     app.delegate = delegate
     app.setActivationPolicy(.accessory)

@@ -29,6 +29,7 @@ enum Renderer {
         save(FrictionView(title: "Change your rules?", explanation: "You set these rules when you were thinking clearly. Wait it out, then say why.",
                           phrase: "I am changing my rules on purpose", seconds: 60, onPass: { _ in }, onCancel: {}),
              "friction", dir, size: nil)
+        renderHandoff(engine, dir)
         let now = Date()
         let demo: [LogRecord] = [
             LogRecord(type: "session", at: now, task: "Reply to customer emails", kind: "normal", start: now.addingTimeInterval(-7200), end: now.addingTimeInterval(-5400), plannedMinutes: 30, chainIndex: 0, endedBy: "timeUp"),
@@ -44,6 +45,32 @@ enum Renderer {
             nav.page = page
             save(ControlWindowView(engine: engine, nav: nav, store: store, status: { "Off hours at home" }, onDone: {}), name, dir, size: nil)
         }
+    }
+
+    /// Handoff: start 30 min, hand off, come back to "still working", then "done", then resume.
+    private static func renderHandoff(_ engine: Engine, _ dir: String) {
+        let size = NSSize(width: 1280, height: 800)
+        let saved = engine.state
+        engine.state = PersistedState()
+        engine.tick()
+        engine.startSession(task: "Fix the flaky login test in the side project", minutes: 30)
+        engine.state.session!.end = engine.now.addingTimeInterval(engine.secs(minutes: 25))
+        engine.handOff()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        print("handoff: screen=\(engine.screen) session=\(engine.state.session == nil ? "nil" : "set") left=\(Int(engine.state.handoff?.remaining ?? -1))s used=\(engine.handoffUsedMinutes)")
+        engine.harborFound = true
+        engine.agentChats = [AgentChat(id: "a", name: "Flaky login test fix", host: "local", state: .working),
+                             AgentChat(id: "b", name: "Sweep results summary", host: "devbox", state: .ready)]
+        save(HandoffView(engine: engine), "handoff-working", dir, size: size)
+        engine.agentChats[0].state = .ready
+        save(HandoffView(engine: engine), "handoff-ready", dir, size: size)
+        engine.agentChats[0].state = .needsYou
+        save(HandoffView(engine: engine), "handoff-needs", dir, size: size)
+        engine.agentChats = []; engine.harborFound = false
+        save(HandoffView(engine: engine), "handoff-noharbor", dir, size: size)
+        engine.resumeHandoff()
+        print("resume: screen=\(engine.screen) handoff=\(engine.state.handoff == nil ? "nil" : "set") remaining=\(Int(engine.remaining ?? -1))s chain=\(engine.state.chain)")
+        engine.state = saved
     }
 
     /// `--render-themes <dir>`: gate (filled in), cooldown and check-in for every theme.
