@@ -39,6 +39,8 @@ struct Config: Codable {
     /// How many wrap-ups each block allows. Resets when a session starts or the sitting ends.
     var gracePerBlock = 2
     var theme = "ember"
+    /// Handoff keeps the Mac awake at most this long, even if an agent never finishes.
+    var handoffMaxHours = 6
 
     init() {}
 
@@ -64,6 +66,7 @@ struct Config: Codable {
         graceSeconds = try c.decodeIfPresent(Int.self, forKey: .graceSeconds) ?? d.graceSeconds
         gracePerBlock = try c.decodeIfPresent(Int.self, forKey: .gracePerBlock) ?? d.gracePerBlock
         theme = try c.decodeIfPresent(String.self, forKey: .theme) ?? d.theme
+        handoffMaxHours = try c.decodeIfPresent(Int.self, forKey: .handoffMaxHours) ?? d.handoffMaxHours
         sanitize()
     }
 
@@ -81,6 +84,7 @@ struct Config: Codable {
         workEnd = min(max(0, workEnd), 1440)
         graceSeconds = min(max(5, graceSeconds), 120)
         gracePerBlock = min(max(0, gracePerBlock), 5)
+        handoffMaxHours = min(max(1, handoffMaxHours), 12)
     }
 
     func cooldown(forChain i: Int) -> Int { cooldownSeconds.isEmpty ? 0 : cooldownSeconds[min(i, cooldownSeconds.count - 1)] }
@@ -98,8 +102,22 @@ struct Session: Codable, Equatable {
     var chainIndex: Int       // 0 = first segment of this sitting
 }
 
+/// "Hand off to my agent": the session's clock is stopped while an agent works and you're away.
+struct Handoff: Codable, Equatable {
+    var task: String
+    var kind: String
+    var plannedMinutes: Int
+    var chainIndex: Int
+    /// Real seconds that were left on the session when you handed off.
+    var remaining: TimeInterval
+    var since: Date
+    /// Harbor chats seen working during this handoff.
+    var chats: [String] = []
+}
+
 struct PersistedState: Codable {
     var session: Session?
+    var handoff: Handoff?
     /// Number of segments started in the current sitting.
     var chain = 0
     var sittingStart: Date?
@@ -131,6 +149,7 @@ struct PersistedState: Codable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         session = try c.decodeIfPresent(Session.self, forKey: .session)
+        handoff = try c.decodeIfPresent(Handoff.self, forKey: .handoff)
         chain = try c.decodeIfPresent(Int.self, forKey: .chain) ?? 0
         sittingStart = try c.decodeIfPresent(Date.self, forKey: .sittingStart)
         lastTask = try c.decodeIfPresent(String.self, forKey: .lastTask)

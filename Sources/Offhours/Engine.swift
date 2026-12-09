@@ -4,7 +4,7 @@ import Combine
 /// The rules. Everything time-related goes through here so --simulate can speed it up.
 @MainActor
 final class Engine: ObservableObject {
-    enum Screen: Equatable { case none, gate, checkIn }
+    enum Screen: Equatable { case none, gate, checkIn, handoff }
 
     @Published private(set) var screen: Screen = .none
     @Published var state: PersistedState
@@ -27,6 +27,14 @@ final class Engine: ObservableObject {
 
     var onScreenChange: ((Screen) -> Void)?
     var onSleepDisplay: (() -> Void)?
+    var onKeepAwake: ((Bool) -> Void)?
+
+    // Handoff (see Handoff.swift): the watched Harbor chats and polling bookkeeping.
+    @Published var agentChats: [AgentChat] = []
+    @Published var harborFound = true
+    var lastAgentBusy = Date()
+    var lastHarborPoll = Date.distantPast
+    var harborPolling = false
 
     private var lastTick = Date()
     private var lastSave = Date.distantPast
@@ -147,6 +155,7 @@ final class Engine: ObservableObject {
         now = t
         state.lastSeen = t
         evaluate()
+        handoffTick()
         if t.timeIntervalSince(lastSave) > 15 { persist() }
     }
 
@@ -179,6 +188,7 @@ final class Engine: ObservableObject {
         guard guarded else {
             if isWorkTime {
                 if state.session != nil { finishSegment(endedBy: "workHours", at: now) }
+                endHandoff(reason: "work hours started")
                 state.chain = 0
                 state.sittingStart = nil
                 state.pendingCheckIn = false
@@ -197,6 +207,7 @@ final class Engine: ObservableObject {
         if state.session != nil { set(.none); return }
         if inGrace { set(.none); return }
         if state.graceUntil != nil { endGrace() }
+        if state.handoff != nil { set(.handoff); return }
         if state.pendingCheckIn { set(.checkIn); return }
         prepareGate()
         set(.gate)
@@ -220,7 +231,7 @@ final class Engine: ObservableObject {
         persist()
     }
 
-    private func clearGate() {
+    func clearGate() {
         state.gateCooldownEnd = nil
         state.gateReadyAt = nil
     }
@@ -310,6 +321,7 @@ final class Engine: ObservableObject {
     /// "I'm done": end any session and sleep the display.
     func done() {
         if state.session != nil { finishSegment(endedBy: "done", at: now) }
+        endHandoff(reason: "done for tonight")
         log(event: "done", note: nil)
         state.pendingCheckIn = false
         state.graceUntil = nil
@@ -367,6 +379,8 @@ final class Engine: ObservableObject {
     }
 
     private func resetSitting(endedBy: String, at: Date) {
+        // Away during a handoff is the agent's time, not a break: the session picks up where it stopped.
+        guard state.handoff == nil else { return }
         if state.session != nil { finishSegment(endedBy: endedBy, at: at) }
         state.chain = 0
         state.sittingStart = nil
@@ -380,7 +394,7 @@ final class Engine: ObservableObject {
         persist()
     }
 
-    private func finishSegment(endedBy: String, at end: Date) {
+    func finishSegment(endedBy: String, at end: Date) {
         guard let s = state.session else { return }
         let realEnd = min(max(end, s.start), Date())
         // Store real wall-clock duration scaled back up so the log reads in "minutes" in sim mode too.
@@ -391,7 +405,7 @@ final class Engine: ObservableObject {
         state.session = nil
     }
 
-    private func log(event: String, note: String?) {
+    func log(event: String, note: String?) {
         store.append(LogRecord(type: "event", at: Date(), event: event, note: note))
     }
 }
