@@ -162,9 +162,11 @@ final class Engine: ObservableObject {
     /// Gray from the first "I need more time" until the sitting ends or color is brought back.
     var wantsGray: Bool { !isWorkTime && !isPaused && state.overran && !state.colorRestored }
 
+    /// The system filter tints the whole display and can't spare individual windows, so it is
+    /// lifted while one of our full-screen prompts is up (they cover every screen anyway).
     private func syncGrayscale() {
         guard !simulate, Grayscale.available else { return }
-        if wantsGray {
+        if wantsGray && screen == .none {
             if !Grayscale.isOn { Grayscale.set(true); state.weGrayed = true; persist() }
         } else if state.weGrayed {
             Grayscale.set(false); state.weGrayed = false; persist()
