@@ -28,7 +28,7 @@ A few other things it does:
 
 Work hours default to weekdays 8:30 AM to 4:30 PM, and weekends are off-hours all day.
 
-Want the same thing on your phone? [Brain Rot Auto](https://github.com/Syzygianinfern0/brainrot-mode) turns an Android phone gray after it's been asleep for a while.
+Want the same thing on your phone? [Brain Rot Auto](https://github.com/Syzygianinfern0/brainrot-auto) turns an Android phone gray after it's been asleep for a while.
 
 ## Quick start
 
