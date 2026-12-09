@@ -1,67 +1,59 @@
-# Offhours
+<p align="center"><img src="docs/images/icon.png" alt="Offhours icon" width="128"></p>
 
-Offhours is a macOS menu-bar app for people who open the laptop at night "for one thing" and look up two hours later. Outside work hours, and only at home, it asks what you're there to do and for how long. When the time is up, it asks whether you're done.
+<h1 align="center">Offhours</h1>
 
-<img src="docs/images/gate.png" width="720" alt="The gate: What are you here to do? For how long?">
+<p align="center">A Mac menu-bar app that makes you say what you opened the laptop for after work, and holds you to it.</p>
 
-## What it does
+---
 
-When you open or unlock the laptop after work, a full-screen prompt asks *What are you here to do?* and *For how long?*. Start stays disabled for 15 seconds. A countdown then sits in the menu bar, and two minutes before the end a small banner shows up in the corner.
+You open the laptop at 10 PM to reply to one email, and suddenly it's midnight. Offhours steps in only outside work hours, and only when you're home. It asks **what you're here to do and for how long**, keeps a countdown in the menu bar, and when time's up it nudges you to close the lid. Asking for more is allowed, but each extra stretch is shorter and the screen goes black and white.
 
-When time runs out, the check-in's main button is *Done. Sleep the laptop*. You can ask for more time, but each extension in the same sitting gets shorter and starts to cost a wait before you can type. The first extension also turns the screen black and white for the rest of the sitting.
+## What you get
 
-<img src="docs/images/checkin.png" width="720" alt="Time's up check-in with Done and I need more time">
+Open the laptop after hours and this is the first thing you see:
 
-If a coding agent is doing the work, *Hand off to my agent* stops your timer and turns the screen off while it runs. When you come back, Offhours shows whether the agent is done, needs you, or is still going, and only your own minutes count against the session. Agent status comes from [Harbor](https://github.com/Syzygianinfern0/harbor-app).
+<p align="center"><img src="docs/images/gate.png" alt="The prompt: What are you here to do? For how long?" width="640"></p>
 
-<img src="docs/images/handoff-ready.png" width="720" alt="Handoff return screen: Your agents are done">
+When the time runs out, a check-in asks whether you're done. The big button sleeps the laptop:
 
-*This week…* in the menu shows how much after-hours time you spent, how much of it came from extensions, and every urgent session, pause and rule change.
+<p align="center"><img src="docs/images/checkin.png" alt="Time's up check-in: Done, sleep the laptop, or I need more time" width="640"></p>
 
-Work hours default to weekdays 8:30 AM to 4:30 PM, and weekends count as off-hours all day. Away from your home network it stays out of the way.
+A few other things it does:
 
-For your phone there's [Brain Rot Auto](https://github.com/Syzygianinfern0/brainrot-mode), an Android app that turns the screen gray after the phone has slept a while.
+- A small banner in the corner warns you two minutes before time's up.
+- Extensions get shorter each time in the same sitting, and from the second one on you have to wait before you can type. Closing the lid for 10 minutes resets it all.
+- If a coding agent is doing the work, **Hand off to my agent** stops your timer and turns the screen off until the agent is done. Only your own minutes count. Agent status comes from [Harbor](https://github.com/Syzygianinfern0/harbor-app).
+- *This week…* in the menu shows how much after-hours time you spent and how much of it came from extensions.
+- Quitting doesn't get you out: it comes back within seconds. There's an *Urgent* button for real emergencies.
 
-[How it works](docs/how-it-works.md) has the full rules: the escalation table, every way out and what it costs, handoff, grayscale, and the files Offhours keeps.
+Work hours default to weekdays 8:30 AM to 4:30 PM, and weekends are off-hours all day.
 
-## Install
+Want the same thing on your phone? [Brain Rot Auto](https://github.com/Syzygianinfern0/brainrot-mode) turns an Android phone gray after it's been asleep for a while.
 
-You need macOS 14 or later and the Xcode command line tools (`xcode-select --install`).
+## Quick start
+
+You'll need macOS 14 or later and the Xcode command line tools (`xcode-select --install`).
+
+Try it first in a sped-up simulation (one minute takes 6 seconds, and it pretends you're home after hours):
 
 ```bash
 git clone https://github.com/Syzygianinfern0/offhours.git
 cd offhours
-./scripts/install.sh
-```
-
-This builds the app, copies it to `~/Applications`, and registers it with launchd so it starts at login and comes back if it's quit. On first launch it asks you to confirm your home network. It recognizes your router without any permission, and your Wi-Fi name too if you allow Location.
-
-## Try it first
-
-```bash
 ./scripts/simulate.sh
 ```
 
-The simulation runs ten times faster (one minute takes 6 seconds), pretends you're home after hours, and keeps its data in a separate folder. The menu-bar icon has switches for *At home*, *Outside work hours* and *Pretend laptop was closed*, plus *Quit simulation*. "Sleep the laptop" doesn't actually sleep it here.
-
-## Getting out
-
-Every gate has an *Urgent* button: type a reason and you get 20 minutes, twice a day. If the app itself misbehaves, run this from a terminal (over SSH, or during work hours):
+Happy with it? Install it for real. It starts at login and asks you to confirm your home network the first time:
 
 ```bash
-launchctl bootout gui/$(id -u)/local.offhours
+./scripts/install.sh
 ```
 
-To remove it for good, run `./scripts/uninstall.sh`. It makes you wait three minutes and type a sentence first, and it keeps your log.
+If it ever gets in your way, use *Urgent* on the prompt, or run `launchctl bootout gui/$(id -u)/local.offhours` from a terminal. `./scripts/uninstall.sh` removes it, after a 3-minute wait.
 
-## Development
+## Learn more
 
-```bash
-swift build
-.build/debug/Offhours --render /tmp/offhours-screens   # every screen as a PNG, nothing shown on the display
-```
-
-The screenshots in this README come from `--render`. See [docs/how-it-works.md](docs/how-it-works.md#development) for the other developer flags.
+- [How it works](docs/how-it-works.md): the full rules, every way out and what it costs, handoff, grayscale, and the files it keeps
+- [Development](docs/development.md): building, rendering every screen to PNG, and testing without locking yourself out
 
 ## License
 
