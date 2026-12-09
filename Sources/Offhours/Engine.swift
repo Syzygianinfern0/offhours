@@ -113,7 +113,11 @@ final class Engine: ObservableObject {
     }
 
     var inGrace: Bool { (state.graceUntil ?? .distantPast) > now }
-    var graceLeft: Int { max(0, config.gracePerBlock - state.graceUsed) }
+    /// No wrap-up before the first session of a sitting: nothing is running yet to wrap up.
+    var graceLeft: Int {
+        if screen == .gate && state.chain == 0 { return 0 }
+        return max(0, config.gracePerBlock - state.graceUsed)
+    }
 
     /// Small non-blocking banner text, if any.
     var headsUp: String? {
@@ -300,13 +304,20 @@ final class Engine: ObservableObject {
         startSession(task: "Urgent: \(reason)", minutes: config.urgentMinutes, kind: "urgent")
     }
 
-    /// Extensions earlier in this sitting, newest first: what you said you needed more time for.
+    /// Sessions earlier in this sitting, newest first: the first plan, then what you said you
+    /// needed more time for. The first session is always kept, even past the limit.
     func sittingExtensions(limit: Int = 4) -> [LogRecord] {
         guard let start = state.sittingStart else { return [] }
-        return Array(store.readLog()
-            .filter { $0.type == "session" && ($0.chainIndex ?? 0) > 0 && $0.kind != "urgent"
+        var seen = Set<Int>()
+        let all = store.readLog()
+            .filter { $0.type == "session" && $0.kind != "urgent"
                 && ($0.start ?? .distantPast) >= start.addingTimeInterval(-1) && !($0.task ?? "").isEmpty }
-            .suffix(limit).reversed())
+            .filter { seen.insert($0.chainIndex ?? 0).inserted }  // a hand-off logs one session in parts
+        guard let first = all.first(where: { ($0.chainIndex ?? 0) == 0 }) else {
+            return Array(all.suffix(limit).reversed())
+        }
+        let rest = all.filter { ($0.chainIndex ?? 0) > 0 }.suffix(limit - 1)
+        return Array(rest.reversed()) + [first]
     }
 
     /// Extensions already taken this sitting (segments after the first).
