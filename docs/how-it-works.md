@@ -1,6 +1,17 @@
 # How Offhours works
 
-Offhours only acts outside work hours and only on your home network. Work hours default to weekdays 8:30 AM to 4:30 PM; weekends are off-hours all day. If you're home at 4:30 PM, you get a heads-up at 4:28 and the gate at 4:30.
+Offhours only acts on your home network, and there it acts all day, work hours included. Away from home it stays quiet. Work hours default to weekdays 8:30 AM to 4:30 PM; they only matter on a day you say you're working from home (see below). *Guard work hours at home too* in Settings turns the all-day guard off.
+
+## Workday mornings
+
+On a workday, from 4 AM until the Mac first sees a network that isn't home, every session is at most 5 minutes (`morningCapMinutes`; 0 turns it off). Extensions follow the usual pauses but never go above 5 minutes. Once you've left home, the cap is gone for the rest of the day. Tethering to a phone hotspot at home counts as leaving.
+
+## Staying home today
+
+*Staying home today…* (on the first prompt of a sitting, in the menu bar and in the Offhours window) has two options. Both take a 3-minute wait, a reason, and typing out a paragraph taking responsibility for the day. Both are logged.
+
+- *I'm working from home the whole day*: no prompts at home during today's work hours. Before and after them, Offhours works as usual.
+- *Just a meeting, then I'm leaving*: no prompts until a time you pick, at most 1.5 hours away (`meetingMaxMinutes`), once a day. It works before work hours too. Two minutes before it ends you get a heads-up, and after it the usual rules are back, including the 5-minute morning cap.
 
 ## A sitting
 
@@ -44,6 +55,7 @@ These are deliberately slow, and each use is logged.
 - While a prompt is up, the Dock, menu bar and Cmd-Tab are disabled, and the prompt covers every display.
 - Force quit doesn't help. launchd restarts the app within seconds and the gate's timers are restored from disk. Each restart is logged.
 - *Give me 30 s to wrap up* (on the full-screen prompts, except the first one of a sitting, since nothing is running yet) hides the prompt for 30 seconds so you can pause a video or save something, then it comes back and the Start button waits again. A pause (*Take a breath*) stays frozen while you wrap up, so it doesn't get shorter. You get two per prompt; the count resets when you start a session.
+- *Staying home today…* (above) takes a 3-minute wait, a reason and a typed paragraph.
 - *Urgent* (on the gate and the pause screen) skips the pause. You type *this is genuinely urgent* and a reason. It gives you 20 minutes, twice a day.
 - *Pause Offhours* (30 min, 1 hr or 2 hr) takes a 2-minute wait, a typed sentence and a reason.
 - Settings take a 60-second wait, a typed sentence and a reason.

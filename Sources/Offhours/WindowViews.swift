@@ -3,6 +3,21 @@ import Combine
 
 // MARK: - Friction: wait, then type a sentence, before changing the rules
 
+/// Typed phrases are compared ignoring case, punctuation and extra spaces: the words have to be right.
+func phraseMatches(_ typed: String, _ phrase: String) -> Bool {
+    func norm(_ s: String) -> String {
+        let kept = String(String.UnicodeScalarView(s.lowercased().unicodeScalars.map {
+            CharacterSet.alphanumerics.contains($0) ? $0 : " " }))
+        return kept.split(whereSeparator: { $0 == " " || $0.isNewline }).joined(separator: " ")
+    }
+    return norm(typed) == norm(phrase)
+}
+
+/// What you type out to take a work-from-home day.
+enum WorkFromHome {
+    static let pledge = "I am choosing to work from home today, and I take full responsibility for it. The laptop is for work, not for browsing, videos or anything else I would not want to see in my weekly summary. If I drift, that is on me, and I will close the laptop and get back to work."
+}
+
 struct FrictionView: View {
     var title: String
     var explanation: String
@@ -20,7 +35,7 @@ struct FrictionView: View {
 
     private var left: Int { max(0, seconds - Int(now.timeIntervalSince(started))) }
     private var ok: Bool {
-        left == 0 && typed.lowercased().trimmingCharacters(in: .whitespaces) == phrase.lowercased()
+        left == 0 && phraseMatches(typed, phrase)
             && (!askReason || reason.trimmingCharacters(in: .whitespaces).count >= 4)
     }
 
@@ -31,8 +46,8 @@ struct FrictionView: View {
             if askReason {
                 TextField("Why?", text: $reason).textFieldStyle(.roundedBorder)
             }
-            Text("Type: \(phrase)").font(.callout).foregroundStyle(.secondary)
-            TextField("", text: $typed).textFieldStyle(.roundedBorder)
+            Text("Type: \(phrase)").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            TextField("", text: $typed, axis: .vertical).lineLimit(1...8).textFieldStyle(.roundedBorder)
             HStack {
                 Button("Cancel", action: onCancel).keyboardShortcut(.cancelAction)
                 Spacer()
@@ -57,7 +72,7 @@ struct SetupView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Welcome to Offhours").font(.title.bold())
-            Text("Outside 8:30 AM – 4:30 PM on weekdays, and all weekend, Offhours asks what you're opening the laptop for and how long it'll take. It only does this at home, so it needs to learn your home network.")
+            Text("Whenever you open the laptop at home, Offhours asks what you're opening it for and how long it'll take. On workday mornings it keeps sessions short until you've left. It only does this at home, so it needs to learn your home network.")
                 .fixedSize(horizontal: false, vertical: true)
             GroupBox {
                 VStack(alignment: .leading, spacing: 6) {
@@ -110,7 +125,7 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("Work hours (no prompts during these)") {
+            Section("Work hours") {
                 DatePicker("Start", selection: minuteBinding(\.workStart), displayedComponents: .hourAndMinute)
                 DatePicker("End", selection: minuteBinding(\.workEnd), displayedComponents: .hourAndMinute)
                 HStack {
@@ -121,6 +136,15 @@ struct SettingsView: View {
                         .toggleStyle(.button)
                     }
                 }
+                Toggle("Guard work hours at home too", isOn: $c.guardWorkHoursAtHome)
+                Text(c.guardWorkHoursAtHome
+                     ? "At home, Offhours asks all day. On a day you work from home or have a meeting first, choose Staying home today… on the prompt or in the menu."
+                     : "No prompts during work hours, even at home.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Stepper(c.morningCapMinutes > 0
+                        ? "Workday mornings: \(c.morningCapMinutes) min at a time until you leave home"
+                        : "Workday mornings: no extra limit",
+                        value: $c.morningCapMinutes, in: 0...60, step: 5)
             }
             Section("Home networks") {
                 ForEach(c.homeNetworks) { n in
@@ -188,14 +212,14 @@ struct SummaryView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Last 7 days, after hours").font(.title2.bold())
+            Text("Last 7 days, guarded hours").font(.title2.bold())
             HStack(spacing: 12) {
                 stat(hm(total), "on the laptop")
                 stat(hm(total - planned), "from extensions")
                 stat("\(extensions)", "extensions")
             }
             HStack(spacing: 12) {
-                stat("\(count("urgent"))", "urgent")
+                stat("\(count("urgent")) / \(count("wfh")) / \(count("meeting"))", "urgent / home days / meetings")
                 stat("\(count("pause")) / \(count("color"))", "pauses / color back")
                 stat("\(count("settings") + count("relaunch"))", "rule changes / force quits")
             }
@@ -235,15 +259,25 @@ struct SummaryView: View {
     }
     private func label(_ r: LogRecord) -> String {
         let ext = (r.chainIndex ?? 0) > 0 ? "extension \(r.chainIndex!)" : "first"
-        let how = ["timeUp": "ran out", "done": "ended early", "handoff": "handed off to an agent", "putAway": "closed laptop", "workHours": "work started"][r.endedBy ?? ""] ?? (r.endedBy ?? "")
+        let how = ["timeUp": "ran out", "done": "ended early", "handoff": "handed off to an agent", "putAway": "closed laptop", "workHours": "work started", "meeting": "meeting started"][r.endedBy ?? ""] ?? (r.endedBy ?? "")
         return r.kind == "urgent" ? "urgent · \(how)" : "\(ext) · \(how)"
     }
+}
+
+@MainActor
+func wfhExplanation(_ engine: Engine) -> String {
+    let c = engine.config
+    func t(_ m: Int) -> String {
+        let d = Calendar.current.date(bySettingHour: m / 60, minute: m % 60, second: 0, of: Date()) ?? Date()
+        let f = DateFormatter(); f.dateFormat = "h:mm a"; return f.string(from: d)
+    }
+    return "No prompts at home from \(t(c.workStart)) to \(t(c.workEnd)) today. Before and after that, Offhours works as usual. It's logged and shows up in your weekly summary."
 }
 
 // MARK: - Control window: one window, Back button on every page
 
 enum PanelPage: Equatable {
-    case home, week, settingsGate, settings(reason: String), pauseGate(minutes: Int)
+    case home, week, settingsGate, settings(reason: String), pauseGate(minutes: Int), wfhGate
 }
 
 @MainActor
@@ -283,6 +317,7 @@ struct ControlWindowView: View {
         case .week: return "This week"
         case .settingsGate, .settings: return "Settings"
         case .pauseGate: return "Pause"
+        case .wfhGate: return "Staying home"
         }
     }
 
@@ -312,6 +347,17 @@ struct ControlWindowView: View {
                 onPass: { reason in engine.pause(minutes: m, reason: reason); nav.page = .home },
                 onCancel: { nav.page = .home })
                 .id("pause\(m)")
+        case .wfhGate:
+            ZStack {
+                OverlayBackground()
+                ScrollView {
+                    WorkFromHomeCard(engine: engine, width: 540,
+                                     onCancel: { nav.page = .home }, onDone: { nav.page = .home })
+                        .padding(.vertical, 16)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .id("wfh")
         }
     }
 
@@ -352,6 +398,9 @@ struct ControlWindowView: View {
                     Divider()
                     row("Settings", "gearshape") { nav.page = .settingsGate }
                 }
+            }
+            if engine.wfhAvailable {
+                Button("Staying home today…") { nav.page = .wfhGate }
             }
             GroupBox("Pause Offhours") {
                 HStack {

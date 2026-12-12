@@ -6,7 +6,7 @@
 
 ---
 
-You open the laptop at 10 PM to reply to one email, and suddenly it's midnight. Offhours steps in only outside work hours, and only when you're home. It asks **what you're here to do and for how long**, keeps a countdown in the menu bar, and when time's up it nudges you to close the lid. Asking for more is allowed, but each extra stretch is shorter and the screen goes black and white.
+You open the laptop at 10 PM to reply to one email, and suddenly it's midnight. Offhours steps in whenever you're home. It asks **what you're here to do and for how long**, keeps a countdown in the menu bar, and when time's up it nudges you to close the lid. Asking for more is allowed, but each extra stretch is shorter and the screen goes black and white.
 
 ## What you get
 
@@ -26,7 +26,7 @@ A few other things it does:
 - *This week…* in the menu shows how much after-hours time you spent and how much of it came from extensions.
 - Quitting doesn't get you out: it comes back within seconds. There's an *Urgent* button for real emergencies.
 
-Work hours default to weekdays 8:30 AM to 4:30 PM, and weekends are off-hours all day.
+On workday mornings, sessions are capped at 5 minutes until you've left home, so the laptop can't eat the time you need to get out the door. On a day you work from home, or have one meeting before you leave, *Staying home today…* lets you through, after a wait and a paragraph you have to type out.
 
 Want the same thing on your phone? [Brain Rot Auto](https://github.com/Syzygianinfern0/brainrot-auto) turns an Android phone gray after it's been asleep for a while.
 

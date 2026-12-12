@@ -16,6 +16,17 @@ struct Config: Codable {
     /// Calendar weekdays (1 = Sunday ... 7 = Saturday) that have work hours.
     var workdays: [Int] = [2, 3, 4, 5, 6]
     var homeNetworks: [HomeNetwork] = []
+    /// At home, work hours are guarded too, unless you've said you're working from home today.
+    var guardWorkHoursAtHome = true
+    /// "Working from home today" waits this long, on top of typing out a paragraph.
+    var wfhFrictionSeconds = 180
+    /// On workdays, until you've left home, no session may be longer than this. 0 turns it off.
+    var morningCapMinutes = 5
+    /// "Just a meeting, then I'm leaving": longest you can pick, once a day.
+    var meetingMaxMinutes = 90
+    var meetingsPerDay = 1
+    /// Minutes after midnight when the morning cap starts (so late-night sittings aren't capped).
+    var morningStart = 4 * 60
 
     /// Being away (lid closed, locked, asleep) this long ends the sitting and resets escalation.
     /// The effective break is never shorter than 3x the current cooldown, so sleeping the
@@ -52,6 +63,12 @@ struct Config: Codable {
         workEnd = try c.decodeIfPresent(Int.self, forKey: .workEnd) ?? d.workEnd
         workdays = try c.decodeIfPresent([Int].self, forKey: .workdays) ?? d.workdays
         homeNetworks = try c.decodeIfPresent([HomeNetwork].self, forKey: .homeNetworks) ?? d.homeNetworks
+        guardWorkHoursAtHome = try c.decodeIfPresent(Bool.self, forKey: .guardWorkHoursAtHome) ?? d.guardWorkHoursAtHome
+        wfhFrictionSeconds = try c.decodeIfPresent(Int.self, forKey: .wfhFrictionSeconds) ?? d.wfhFrictionSeconds
+        morningCapMinutes = try c.decodeIfPresent(Int.self, forKey: .morningCapMinutes) ?? d.morningCapMinutes
+        morningStart = try c.decodeIfPresent(Int.self, forKey: .morningStart) ?? d.morningStart
+        meetingMaxMinutes = try c.decodeIfPresent(Int.self, forKey: .meetingMaxMinutes) ?? d.meetingMaxMinutes
+        meetingsPerDay = try c.decodeIfPresent(Int.self, forKey: .meetingsPerDay) ?? d.meetingsPerDay
         breakMinutes = try c.decodeIfPresent(Int.self, forKey: .breakMinutes) ?? d.breakMinutes
         gateDelaySeconds = try c.decodeIfPresent(Int.self, forKey: .gateDelaySeconds) ?? d.gateDelaySeconds
         minTaskChars = try c.decodeIfPresent(Int.self, forKey: .minTaskChars) ?? d.minTaskChars
@@ -85,6 +102,11 @@ struct Config: Codable {
         graceSeconds = min(max(5, graceSeconds), 120)
         gracePerBlock = min(max(0, gracePerBlock), 5)
         handoffMaxHours = min(max(1, handoffMaxHours), 12)
+        wfhFrictionSeconds = min(max(0, wfhFrictionSeconds), 900)
+        morningCapMinutes = morningCapMinutes <= 0 ? 0 : max(5, morningCapMinutes)
+        morningStart = min(max(0, morningStart), 1439)
+        meetingMaxMinutes = min(max(15, meetingMaxMinutes), 240)
+        meetingsPerDay = min(max(0, meetingsPerDay), 5)
     }
 
     func cooldown(forChain i: Int) -> Int { cooldownSeconds.isEmpty ? 0 : cooldownSeconds[min(i, cooldownSeconds.count - 1)] }
@@ -143,6 +165,14 @@ struct PersistedState: Codable {
     /// Pause time still owed while the gate's countdown is stopped (during a wrap-up, while away,
     /// or before you've looked at the gate again).
     var graceCooldownLeft: TimeInterval?
+    /// The day "Working from home today" was declared. Only counts on that same day.
+    var wfhDay: Date?
+    /// Last time the Mac was seen away from home. The morning cap lifts once this is today.
+    var leftHomeAt: Date?
+    /// "Just a meeting, then I'm leaving": no prompts until this time, then the usual rules.
+    var meetingUntil: Date?
+    /// When each meeting window was taken (for the once-a-day limit).
+    var meetingUses: [Date] = []
 
     init() {}
 
@@ -168,6 +198,10 @@ struct PersistedState: Codable {
         graceUntil = try c.decodeIfPresent(Date.self, forKey: .graceUntil)
         graceUsed = try c.decodeIfPresent(Int.self, forKey: .graceUsed) ?? 0
         graceCooldownLeft = try c.decodeIfPresent(TimeInterval.self, forKey: .graceCooldownLeft)
+        wfhDay = try c.decodeIfPresent(Date.self, forKey: .wfhDay)
+        leftHomeAt = try c.decodeIfPresent(Date.self, forKey: .leftHomeAt)
+        meetingUntil = try c.decodeIfPresent(Date.self, forKey: .meetingUntil)
+        meetingUses = try c.decodeIfPresent([Date].self, forKey: .meetingUses) ?? []
     }
 }
 
@@ -184,7 +218,7 @@ struct LogRecord: Codable, Identifiable {
     var plannedMinutes: Int?
     var chainIndex: Int?
     var endedBy: String?
-    var event: String?            // "urgent" | "pause" | "settings" | "relaunch" | "done" | "grace"
+    var event: String?            // "urgent" | "pause" | "settings" | "relaunch" | "done" | "grace" | "wfh" | "meeting"
     var note: String?
 
     var actualMinutes: Double {

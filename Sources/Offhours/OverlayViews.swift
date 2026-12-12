@@ -13,11 +13,12 @@ struct OverlayBackground: View {
 }
 
 struct Card<Content: View>: View {
+    var width: CGFloat = 620
     @ViewBuilder var content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 22) { content }
             .padding(40)
-            .frame(width: 620)
+            .frame(width: width)
             .background(RoundedRectangle(cornerRadius: 22).fill(T.card))
             .overlay(RoundedRectangle(cornerRadius: 22).stroke(T.text.opacity(0.08)))
             .shadow(color: .black.opacity(0.25), radius: 30, y: 10)
@@ -84,6 +85,8 @@ struct GateView: View {
             OverlayBackground()
             if engine.urgentMode {
                 urgent
+            } else if engine.wfhMode {
+                WorkFromHomeCard(engine: engine)
             } else if let cdEnd = engine.state.gateCooldownEnd, cdEnd > engine.now {
                 cooldown(left: cdEnd.timeIntervalSince(engine.now))
             } else if engine.state.gateCooldownEnd == nil, engine.pendingCooldown > 0 {
@@ -142,6 +145,11 @@ struct GateView: View {
                     .font(.system(size: 32, weight: .bold, design: T.titleDesign))
             }
 
+            if engine.morningActive && engine.state.chain == 0 {
+                Text("You haven't left home yet. Mornings are for getting ready, so it's \(engine.config.morningCapMinutes) minutes at a time until you're out the door.")
+                    .font(.system(size: 15)).foregroundStyle(T.warn)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let last = lastTask {
                 Text("Last time: “\(last)”")
                     .font(.system(size: 14)).foregroundStyle(T.text.opacity(0.55))
@@ -166,7 +174,9 @@ struct GateView: View {
                     }
                 }
                 if engine.state.chain > 0 {
-                    Text("Longest you can pick right now: \(maxM) min. It gets shorter each time you extend.")
+                    Text(engine.morningActive
+                         ? "Mornings are \(maxM) minutes at a time until you leave home."
+                         : "Longest you can pick right now: \(maxM) min. It gets shorter each time you extend.")
                         .font(.system(size: 13)).foregroundStyle(T.text.opacity(0.45))
                 }
             }
@@ -185,6 +195,10 @@ struct GateView: View {
                 urgentLink
             }
             .font(.system(size: 13))
+            if engine.wfhAvailable && engine.state.chain == 0 {
+                Button("Staying home today…") { engine.wfhMode = true }
+                    .buttonStyle(.plain).foregroundStyle(T.text.opacity(0.45)).font(.system(size: 13))
+            }
         }
     }
 
@@ -198,7 +212,11 @@ struct GateView: View {
     }
 
     private var headline: String {
-        let day = Calendar.current.isDateInWeekend(engine.now) ? "It's the weekend" : "Work's over"
+        let day: String
+        if engine.morningActive { day = "Good morning" }
+        else if engine.isWorkTime { day = "It's a workday" }
+        else if Calendar.current.isDateInWeekend(engine.now) { day = "It's the weekend" }
+        else { day = "Work's over" }
         return "\(day) · \(clockString(engine.now)) · you're home"
     }
 
@@ -239,6 +257,115 @@ struct GateView: View {
             }
             Button("Back") { engine.urgentMode = false }.buttonStyle(.plain).foregroundStyle(T.text.opacity(0.6))
         }
+    }
+}
+
+// MARK: - Working from home today: lots of friction on purpose
+
+/// Two ways to stay at the laptop: the whole workday, or one meeting and then you leave.
+/// Both cost the same: a wait, a reason and the full paragraph.
+struct WorkFromHomeCard: View {
+    enum Kind { case wholeDay, meeting }
+
+    @ObservedObject var engine: Engine
+    var width: CGFloat = 620
+    var onCancel: (() -> Void)? = nil
+    var onDone: (() -> Void)? = nil
+
+    @State var kind: Kind? = nil
+    @State private var meetingMinutes = 60
+    @State private var opened = Date()
+    @State private var reason = ""
+    @State private var typed = ""
+
+    private var chosen: Kind {
+        if let kind { return kind }
+        return engine.wholeDayAvailable ? .wholeDay : .meeting
+    }
+    private var left: TimeInterval {
+        max(0, engine.secs(Double(engine.config.wfhFrictionSeconds)) - engine.now.timeIntervalSince(opened))
+    }
+    private var pledgeOK: Bool { phraseMatches(typed, WorkFromHome.pledge) }
+    private var reasonOK: Bool { reason.trimmingCharacters(in: .whitespaces).count >= 4 }
+    private var maxMeeting: Int { engine.config.meetingMaxMinutes }
+
+    var body: some View {
+        Card(width: width) {
+            Text("Staying home today?").font(.system(size: 30, weight: .bold, design: T.titleDesign))
+            VStack(alignment: .leading, spacing: 8) {
+                option(.wholeDay, "I'm working from home the whole day",
+                       engine.wholeDayAvailable ? wfhExplanation(engine) : "Not available right now.",
+                       enabled: engine.wholeDayAvailable)
+                option(.meeting, "Just a meeting, then I'm leaving",
+                       engine.meetingAvailable
+                       ? "No prompts until the time you pick, up to \(hm(maxMeeting)) from now. After that Offhours stops you again\(engine.config.morningCapMinutes > 0 ? ", and mornings go back to \(engine.config.morningCapMinutes) minutes at a time until you leave" : ""). Once a day."
+                       : "Already used today.",
+                       enabled: engine.meetingAvailable)
+            }
+            if chosen == .meeting {
+                Stepper(value: $meetingMinutes, in: 15...max(15, maxMeeting), step: 5) {
+                    Text("Until \(clockString(engine.now.addingTimeInterval(Double(meetingMinutes) * 60))) · \(hm(meetingMinutes))")
+                        .font(.system(size: 16, weight: .medium)).monospacedDigit()
+                }
+            }
+            TextField("", text: $reason, prompt: Text(chosen == .meeting ? "What's the meeting?" : "Why are you working from home today?").foregroundColor(T.text.opacity(0.3)))
+                .textFieldStyle(.plain).font(.system(size: 17)).padding(12)
+                .background(RoundedRectangle(cornerRadius: 10).fill(T.text.opacity(0.07)))
+            Text("Type this out:").font(.system(size: 13, weight: .medium)).foregroundStyle(T.text.opacity(0.5))
+            Text(WorkFromHome.pledge)
+                .font(.system(size: 14)).italic().foregroundStyle(T.text.opacity(0.75))
+                .fixedSize(horizontal: false, vertical: true)
+            TextField("", text: $typed, axis: .vertical)
+                .lineLimit(3...8)
+                .textFieldStyle(.plain).font(.system(size: 15)).padding(12)
+                .background(RoundedRectangle(cornerRadius: 10).fill(T.text.opacity(0.07)))
+            BigButton(title: buttonTitle, enabled: canGo) {
+                let r = reason.trimmingCharacters(in: .whitespaces)
+                if chosen == .meeting { engine.declareMeeting(minutes: meetingMinutes, reason: r) }
+                else { engine.declareWFH(reason: r) }
+                onDone?()
+            }
+            Button("Back") { engine.wfhMode = false; onCancel?() }
+                .buttonStyle(.plain).foregroundStyle(T.text.opacity(0.6))
+        }
+        .onAppear { opened = Date(); meetingMinutes = min(60, maxMeeting) }
+    }
+
+    private var available: Bool { chosen == .meeting ? engine.meetingAvailable : engine.wholeDayAvailable }
+    private var canGo: Bool { available && left <= 0 && pledgeOK && reasonOK }
+
+    private var buttonTitle: String {
+        if !available { return "Not available" }
+        if !reasonOK { return chosen == .meeting ? "Name the meeting" : "Say why" }
+        if !pledgeOK { return "Type the paragraph" }
+        if left > 0 { let r = Int(left.rounded(.up)); return String(format: "Wait %d:%02d", r / 60, r % 60) }
+        return chosen == .meeting ? "Stay until \(clockString(engine.now.addingTimeInterval(Double(meetingMinutes) * 60)))" : "Start my work-from-home day"
+    }
+
+    private func hm(_ m: Int) -> String {
+        m < 60 ? "\(m) min" : (m % 60 == 0 ? "\(m / 60) hr" : "\(m / 60) hr \(m % 60) min")
+    }
+
+    private func option(_ k: Kind, _ title: String, _ detail: String, enabled: Bool) -> some View {
+        let on = chosen == k
+        return Button { kind = k } label: {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: on ? "largecircle.fill.circle" : "circle")
+                    .font(.system(size: 17)).foregroundStyle(on ? T.accent : T.text.opacity(0.4))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.system(size: 16, weight: .semibold))
+                    Text(detail).font(.system(size: 13)).foregroundStyle(T.text.opacity(0.6))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 10).fill(T.text.opacity(on ? 0.09 : 0.04)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.5)
     }
 }
 

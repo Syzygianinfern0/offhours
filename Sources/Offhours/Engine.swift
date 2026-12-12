@@ -18,12 +18,15 @@ final class Engine: ObservableObject {
     let scale: Double
     var simHome = true
     var simOffHours = true
+    /// Simulation: pretend it's a workday morning (the morning cap applies until you "leave home").
+    var simMorning = false
 
     // Gate draft lives here so it survives the overlay being rebuilt (display changes).
     @Published var draftTask = ""
     @Published var draftMinutes: Int? = nil
     @Published var draftCustom = 30
     @Published var urgentMode = false
+    @Published var wfhMode = false
 
     var onScreenChange: ((Screen) -> Void)?
     var onSleepDisplay: (() -> Void)?
@@ -87,6 +90,63 @@ final class Engine: ObservableObject {
         return m >= c.workStart && m < c.workEnd
     }
 
+    /// Inside work hours and let off: you're away from home, you've said you're working from home
+    /// today, or work hours at home aren't guarded at all. Everything that "work hours" used to
+    /// switch off (prompts, gray, handoff) goes by this.
+    var workExempt: Bool {
+        meetingActive || isWorkTime && (!config.guardWorkHoursAtHome || wfhToday || !isHome)
+    }
+
+    /// Inside a "just a meeting" window.
+    var meetingActive: Bool { (state.meetingUntil ?? .distantPast) > now }
+
+    var meetingsLeftToday: Int {
+        let used = state.meetingUses.filter { Calendar.current.isDate($0, inSameDayAs: now) }.count
+        return max(0, config.meetingsPerDay - used)
+    }
+
+    var wfhToday: Bool {
+        guard let d = state.wfhDay else { return false }
+        return Calendar.current.isDate(d, inSameDayAs: now)
+    }
+
+    private var minuteOfDay: Int {
+        let cal = Calendar.current
+        return cal.component(.hour, from: now) * 60 + cal.component(.minute, from: now)
+    }
+    private var isWorkday: Bool { config.workdays.contains(Calendar.current.component(.weekday, from: now)) }
+
+    /// The whole-day option: a workday before work ends, when work hours at home are guarded.
+    var wholeDayAvailable: Bool {
+        guard config.guardWorkHoursAtHome, !wfhToday else { return false }
+        if simulate { return true }
+        return isWorkday && minuteOfDay < config.workEnd
+    }
+    /// The meeting option: once a day, not while one is running or the whole day is already taken.
+    var meetingAvailable: Bool { meetingsLeftToday > 0 && !meetingActive && !wfhToday }
+    /// "Working from home today…" is offered when either option is.
+    var wfhAvailable: Bool { wholeDayAvailable || meetingAvailable }
+
+    var leftHomeToday: Bool {
+        guard let d = state.leftHomeAt else { return false }
+        return Calendar.current.isDate(d, inSameDayAs: now)
+    }
+
+    /// Workday, from early morning until work ends, and you haven't left home yet today:
+    /// sessions are capped short so the morning goes to getting ready, not the laptop.
+    var morningActive: Bool {
+        guard config.morningCapMinutes > 0, !leftHomeToday, !workExempt else { return false }
+        if simulate { return simMorning }
+        return isWorkday && minuteOfDay >= config.morningStart && minuteOfDay < config.workEnd
+    }
+
+    /// Whether the morning cap will be back once the meeting window ends (for the heads-up text).
+    private var morningActiveAfterMeeting: Bool {
+        guard config.morningCapMinutes > 0, !leftHomeToday else { return false }
+        if simulate { return simMorning }
+        return isWorkday && minuteOfDay >= config.morningStart && minuteOfDay < config.workEnd
+    }
+
     /// If the network can't be determined (e.g. Wi-Fi reconnecting after wake), keep the last answer.
     var isHome: Bool {
         if simulate { return simHome }
@@ -104,7 +164,7 @@ final class Engine: ObservableObject {
         return max(base, cd) / scale
     }
     var isPaused: Bool { (state.pausedUntil ?? .distantPast) > now }
-    var guarded: Bool { !isWorkTime && isHome && !isPaused }
+    var guarded: Bool { !workExempt && isHome && !isPaused }
     var needsSetup: Bool { !simulate && config.homeNetworks.isEmpty }
 
     var remaining: TimeInterval? { state.session.map { max(0, $0.end.timeIntervalSince(now)) } }
@@ -135,10 +195,14 @@ final class Engine: ObservableObject {
         if guarded, let s = state.session, let r = remaining, r <= lead, s.end > now {
             return "\(Self.fmt(r)) left · \(s.task)"
         }
-        if !simulate, isWorkTime, isHome {
-            let cal = Calendar.current
-            let m = cal.component(.hour, from: now) * 60 + cal.component(.minute, from: now)
-            let left = config.workEnd - m
+        if isHome, meetingActive, let u = state.meetingUntil, u.timeIntervalSince(now) <= lead {
+            let after = morningActiveAfterMeeting
+                ? "Then it's \(config.morningCapMinutes) min at a time until you leave."
+                : "Then you'll be asked what you're doing."
+            return "Meeting time ends in \(Self.fmt(u.timeIntervalSince(now))). \(after)"
+        }
+        if !simulate, workExempt, !meetingActive, isHome {
+            let left = config.workEnd - minuteOfDay
             if left > 0 && left <= config.headsUpMinutes {
                 return "Workday ends in \(left) min. After that you'll be asked what you're doing."
             }
@@ -171,7 +235,7 @@ final class Engine: ObservableObject {
     }
 
     /// Gray from the first "I need more time" until the sitting ends or color is brought back.
-    var wantsGray: Bool { !isWorkTime && !isPaused && state.overran && !state.colorRestored }
+    var wantsGray: Bool { !workExempt && !isPaused && state.overran && !state.colorRestored }
 
     /// The system filter tints the whole display and can't spare individual windows, so it is
     /// lifted while one of our full-screen prompts is up (they cover every screen anyway).
@@ -194,14 +258,15 @@ final class Engine: ObservableObject {
 
     func evaluate() {
         defer { syncGrayscale() }
+        if !needsSetup, !isHome { state.leftHomeAt = now }
         if let s = state.session, now >= s.end {
             finishSegment(endedBy: "timeUp", at: s.end)
             if guarded { state.pendingCheckIn = true }
         }
         guard guarded else {
-            if isWorkTime {
-                if state.session != nil { finishSegment(endedBy: "workHours", at: now) }
-                endHandoff(reason: "work hours started")
+            if workExempt {
+                if state.session != nil { finishSegment(endedBy: meetingActive ? "meeting" : "workHours", at: now) }
+                endHandoff(reason: meetingActive ? "meeting started" : "work hours started")
                 state.chain = 0
                 state.sittingStart = nil
                 state.pendingCheckIn = false
@@ -305,7 +370,10 @@ final class Engine: ObservableObject {
 
     // MARK: actions
 
-    var maxMinutesNow: Int { config.maxMinutes(forChain: state.chain) }
+    var maxMinutesNow: Int {
+        let m = config.maxMinutes(forChain: state.chain)
+        return morningActive ? min(m, config.morningCapMinutes) : m
+    }
 
     func startSession(task: String, minutes: Int, kind: String = "normal") {
         let m = kind == "urgent" ? minutes : min(minutes, maxMinutesNow)
@@ -320,7 +388,7 @@ final class Engine: ObservableObject {
         state.graceUsed = 0
         state.graceUntil = nil
         state.graceCooldownLeft = nil
-        draftTask = ""; draftMinutes = nil; urgentMode = false
+        draftTask = ""; draftMinutes = nil; urgentMode = false; wfhMode = false
         clearGate()
         persist()
         evaluate()
@@ -378,6 +446,31 @@ final class Engine: ObservableObject {
         evaluate()
         onSleepDisplay?()
         if simulate { awayBegan() }
+    }
+
+    /// "Working from home today": work hours at home stop being guarded until work ends today.
+    func declareWFH(reason: String) {
+        stampNow()
+        state.wfhDay = now
+        wfhMode = false
+        log(event: "wfh", note: reason)
+        persist()
+        evaluate()
+    }
+
+    /// "Just a meeting, then I'm leaving": no prompts for up to `meetingMaxMinutes`, then the usual
+    /// rules (including the morning cap) come back.
+    func declareMeeting(minutes: Int, reason: String) {
+        guard meetingAvailable else { return }
+        let m = min(max(5, minutes), config.meetingMaxMinutes)
+        stampNow()
+        state.meetingUntil = now.addingTimeInterval(secs(minutes: Double(m)))
+        state.meetingUses.append(now)
+        state.meetingUses = state.meetingUses.filter { now.timeIntervalSince($0) < 7 * 86400 }
+        wfhMode = false
+        log(event: "meeting", note: "\(m) min: \(reason)")
+        persist()
+        evaluate()
     }
 
     func pause(minutes: Int, reason: String) {

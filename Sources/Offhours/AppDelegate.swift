@@ -345,6 +345,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         pause.submenu = sub
         menu.addItem(pause)
+        if engine.wfhAvailable {
+            menu.addItem(item("Staying home today…", #selector(openWFHGate)))
+        }
         menu.addItem(item("Settings…", #selector(openSettingsGate)))
         menu.addItem(item("Open data folder", #selector(openDataFolder)))
         if simulate {
@@ -352,6 +355,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(disabled("Simulation (1 min = 6 s)"))
             let h = item("At home", #selector(simToggleHome)); h.state = engine.simHome ? .on : .off; menu.addItem(h)
             let o = item("Outside work hours", #selector(simToggleOff)); o.state = engine.simOffHours ? .on : .off; menu.addItem(o)
+            let mo = item("Workday morning, haven't left home", #selector(simToggleMorning)); mo.state = engine.simMorning ? .on : .off; menu.addItem(mo)
             menu.addItem(item("Pretend laptop was closed for a while", #selector(simBreak)))
             menu.addItem(item("Quit simulation", #selector(quit)))
         }
@@ -360,10 +364,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func statusLine() -> String {
         if engine.needsSetup { return "Not set up yet" }
         if engine.isPaused, let u = engine.state.pausedUntil { return "Paused until \(Self.time(u))" }
-        if engine.isWorkTime { return "Work hours · no prompts" }
+        if engine.meetingActive, engine.isHome, let u = engine.state.meetingUntil { return "Meeting · no prompts until \(Self.time(u))" }
+        if engine.workExempt {
+            if engine.wfhToday && engine.isHome { return "Working from home · no prompts" }
+            return "Work hours · no prompts"
+        }
         if !engine.isHome { return "Not at home · no prompts" }
         if let h = engine.state.handoff { return "Handed off · \(Engine.fmt(h.remaining)) left" }
         if let r = engine.remaining, engine.state.session != nil { return "\(Engine.fmt(r)) left" }
+        if engine.morningActive { return "Morning · \(engine.config.morningCapMinutes) min at a time until you leave" }
+        if engine.isWorkTime { return "Work hours at home · guarded" }
         return "Off hours at home"
     }
 
@@ -383,6 +393,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openDataFolder() { NSWorkspace.shared.open(store.dir) }
     @objc private func simToggleHome() { engine.simHome.toggle(); tick() }
     @objc private func simToggleOff() { engine.simOffHours.toggle(); tick() }
+    @objc private func simToggleMorning() { engine.simMorning.toggle(); if engine.simMorning { engine.state.leftHomeAt = nil }; tick() }
     @objc private func simBreak() { engine.simulateLongBreak(); tick() }
     @objc private func quit() { engine.state.overlayVisible = false; engine.persist(); NSApp.terminate(nil) }
 
@@ -393,6 +404,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func pauseChosen(_ sender: NSMenuItem) { openPanel(.pauseGate(minutes: sender.tag)) }
 
     @objc func openSettingsGate() { openPanel(.settingsGate) }
+
+    @objc func openWFHGate() { openPanel(.wfhGate) }
 
     func openPanel(_ page: PanelPage) {
         if engine.needsSetup { openSetup(); return }

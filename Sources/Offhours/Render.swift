@@ -31,6 +31,7 @@ enum Renderer {
                           phrase: "I am changing my rules on purpose", seconds: 60, onPass: { _ in }, onCancel: {}),
              "friction", dir, size: nil)
         renderHandoff(engine, dir)
+        renderMorning(engine, dir)
         let now = Date()
         let demo: [LogRecord] = [
             LogRecord(type: "session", at: now, task: "Book flights for the conference", kind: "normal", start: now.addingTimeInterval(-7200), end: now.addingTimeInterval(-5400), plannedMinutes: 30, chainIndex: 0, endedBy: "timeUp"),
@@ -71,6 +72,53 @@ enum Renderer {
         save(HandoffView(engine: engine), "handoff-noharbor", dir, size: size)
         engine.resumeHandoff()
         print("resume: screen=\(engine.screen) handoff=\(engine.state.handoff == nil ? "nil" : "set") remaining=\(Int(engine.remaining ?? -1))s chain=\(engine.state.chain)")
+        engine.state = saved
+    }
+
+    /// Workday morning at home: the 5-minute cap, the "Staying home today" choice, and a meeting window.
+    private static func renderMorning(_ engine: Engine, _ dir: String) {
+        let size = NSSize(width: 1280, height: 900)
+        let saved = engine.state
+        engine.state = PersistedState()
+        engine.simOffHours = false      // inside work hours, at home
+        engine.simMorning = true
+        engine.tick()
+        print("morning: guarded=\(engine.guarded) exempt=\(engine.workExempt) morning=\(engine.morningActive) max=\(engine.maxMinutesNow) screen=\(engine.screen)")
+        engine.state.gateCooldownEnd = engine.now.addingTimeInterval(-1)
+        engine.state.gateReadyAt = engine.now.addingTimeInterval(-1)
+        save(GateView(engine: engine), "gate-morning", dir, size: size)
+        engine.wfhMode = true
+        save(GateView(engine: engine), "staying-home", dir, size: size)
+        save(ZStack { OverlayBackground(); WorkFromHomeCard(engine: engine, kind: .meeting) }, "staying-home-meeting", dir, size: size)
+        engine.wfhMode = false
+        engine.state.chain = 2
+        engine.state.sittingStart = engine.now.addingTimeInterval(-6 * 11)
+        engine.state.lastTask = "Check the lab Slack"
+        save(GateView(engine: engine), "gate-morning-extension", dir, size: size)
+        engine.state.chain = 0; engine.state.sittingStart = nil; engine.state.lastTask = nil
+        let nav = PanelNav(); nav.page = .home
+        save(ControlWindowView(engine: engine, nav: nav, store: engine.store, status: { "Morning · 5 min at a time until you leave" }, onDone: {}), "panel-home-morning", dir, size: nil)
+        nav.page = .wfhGate
+        save(ControlWindowView(engine: engine, nav: nav, store: engine.store, status: { "" }, onDone: {}), "panel-staying-home", dir, size: nil)
+        engine.wfhMode = true
+        engine.declareMeeting(minutes: 200, reason: "Lab sync")
+        let mins = Int(((engine.state.meetingUntil?.timeIntervalSince(engine.now) ?? 0) * engine.scale / 60).rounded())
+        engine.state.meetingUntil = engine.now.addingTimeInterval(engine.secs(minutes: 2))
+        if let h = engine.headsUp { save(HeadsUpView(text: h), "headsup-meeting", dir, size: NSSize(width: 380, height: 58)) }
+        engine.state.meetingUntil = engine.now.addingTimeInterval(engine.secs(minutes: 90))
+        print("meeting: active=\(engine.meetingActive) minutes=\(mins) screen=\(engine.screen) left=\(engine.meetingsLeftToday) wfhAvailable=\(engine.wfhAvailable)")
+        engine.declareMeeting(minutes: 30, reason: "second")
+        print("second meeting refused: \(engine.state.meetingUses.count == 1)")
+        engine.state.meetingUntil = engine.now.addingTimeInterval(-1)
+        engine.tick()
+        print("after meeting: guarded=\(engine.guarded) morning=\(engine.morningActive) max=\(engine.maxMinutesNow) screen=\(engine.screen)")
+        engine.simHome = false; engine.tick(); engine.simHome = true; engine.tick()
+        print("after leaving home: morning=\(engine.morningActive) max=\(engine.maxMinutesNow) screen=\(engine.screen)")
+        engine.declareWFH(reason: "plumber coming")
+        print("whole day: exempt=\(engine.workExempt) screen=\(engine.screen) wfhAvailable=\(engine.wfhAvailable)")
+        engine.simOffHours = true; engine.tick()
+        print("after work hours on a home day: guarded=\(engine.guarded) screen=\(engine.screen)")
+        engine.simMorning = false
         engine.state = saved
     }
 
