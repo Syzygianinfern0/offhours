@@ -17,7 +17,7 @@ On a workday, from 4 AM until the Mac first sees a network that isn't home, ever
 
 A sitting is one stretch at the laptop. It ends when the lid is closed, the screen is locked, or the Mac sleeps for 10 minutes or more. Everything below that counts extensions resets when a sitting ends.
 
-1. Gate. Opening or unlocking the laptop puts up a full-screen prompt: *What are you here to do?* and *For how long?* The Start button waits 15 seconds.
+1. Gate. Opening or unlocking the laptop puts up a full-screen prompt: *What are you here to do?* and *For how long?* The Start button waits 15 seconds, counted from when you stop typing: each keystroke puts the full 15 seconds back.
 
    Waits and pauses only count down while you're actually there: the display is on, the screen is unlocked, and you've touched the keyboard or trackpad since the prompt appeared. Until then the prompt shows the full time. Unlocking with Touch ID or a password doesn't eat into it.
 2. Session. A countdown sits in the menu bar. Two minutes before the end, a small banner appears in the top-right corner. You can drag it by the ✥ handle: dropped near a screen edge it sticks to that edge, and further in it stays where you leave it. Each new banner starts in the top-right again.

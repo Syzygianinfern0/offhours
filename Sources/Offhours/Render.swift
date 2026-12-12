@@ -87,6 +87,8 @@ enum Renderer {
         engine.state.gateCooldownEnd = engine.now.addingTimeInterval(-1)
         engine.state.gateReadyAt = engine.now.addingTimeInterval(-1)
         save(GateView(engine: engine), "gate-morning", dir, size: size)
+        engine.typedOnGate()
+        print("typing: start wait back to \(Int(((engine.state.gateReadyAt?.timeIntervalSinceNow ?? -1) * engine.scale).rounded()))s")
         engine.wfhMode = true
         save(GateView(engine: engine), "staying-home", dir, size: size)
         save(ZStack { OverlayBackground(); WorkFromHomeCard(engine: engine, kind: .meeting) }, "staying-home-meeting", dir, size: size)

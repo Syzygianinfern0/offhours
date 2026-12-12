@@ -159,6 +159,7 @@ struct GateView: View {
                 .lineLimit(1...4)
                 .textFieldStyle(.plain)
                 .font(.system(size: 20))
+                .onChange(of: engine.draftTask) { engine.typedOnGate() }
                 .padding(14)
                 .background(RoundedRectangle(cornerRadius: 10).fill(T.text.opacity(0.07)))
 

@@ -321,6 +321,13 @@ final class Engine: ObservableObject {
         persist()
     }
 
+    /// Typing on the prompt puts the full Start wait back, so it only runs out once you've stopped
+    /// typing and sat with what you wrote. Only once the pause is over (the form is showing).
+    func typedOnGate() {
+        guard screen == .gate, let cd = state.gateCooldownEnd, cd <= Date(), state.gateReadyAt != nil else { return }
+        state.gateReadyAt = Date().addingTimeInterval(startDelay)
+    }
+
     func clearGate() {
         state.gateCooldownEnd = nil
         state.gateReadyAt = nil
