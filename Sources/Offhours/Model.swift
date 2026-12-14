@@ -173,6 +173,9 @@ struct PersistedState: Codable {
     var meetingUntil: Date?
     /// When each meeting window was taken (for the once-a-day limit).
     var meetingUses: [Date] = []
+    /// Harbor chat id -> last time it was seen actively working. Lets a handoff watch a chat you used
+    /// this sitting even when it's only waiting on background work by the time you hand off.
+    var chatsSeenWorking: [String: Date] = [:]
 
     init() {}
 
@@ -202,6 +205,7 @@ struct PersistedState: Codable {
         leftHomeAt = try c.decodeIfPresent(Date.self, forKey: .leftHomeAt)
         meetingUntil = try c.decodeIfPresent(Date.self, forKey: .meetingUntil)
         meetingUses = try c.decodeIfPresent([Date].self, forKey: .meetingUses) ?? []
+        chatsSeenWorking = try c.decodeIfPresent([String: Date].self, forKey: .chatsSeenWorking) ?? [:]
     }
 }
 

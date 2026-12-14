@@ -152,15 +152,16 @@ extension Engine {
         agentChats.isEmpty ? "no agents seen" : agentChats.map { "\($0.name): \($0.state)" }.joined(separator: "; ")
     }
 
-    /// Called every tick. Reads Harbor every few seconds while a handoff is on.
+    /// Called every tick. Reads Harbor every few seconds: during a handoff to watch its chats, and
+    /// otherwise to remember which chats you've been using, so a handoff can pick them up.
     func handoffTick() {
-        guard state.handoff != nil else { return }
         pollHarbor(force: false)
     }
 
     func pollHarbor(force: Bool) {
-        guard state.handoff != nil, !harborPolling else { return }
-        guard force || now.timeIntervalSince(lastHarborPoll) >= 3 else { return }
+        guard !harborPolling else { return }
+        let every: TimeInterval = state.handoff != nil ? 3 : 5
+        guard force || now.timeIntervalSince(lastHarborPoll) >= every else { return }
         lastHarborPoll = now
         harborPolling = true
         DispatchQueue.global(qos: .utility).async {
@@ -171,15 +172,22 @@ extension Engine {
 
     private func applyHarbor(_ snap: Harbor.Snapshot?) {
         harborPolling = false
+        let chats = snap?.chats ?? []
+        rememberWorking(chats)
         guard var h = state.handoff else { return }
         harborFound = snap != nil
-        let chats = snap?.chats ?? []
-        // Watch every chat that actively works at any point during the handoff. A chat that is only
-        // waiting on background work isn't picked up: it may have been parked there since before the
-        // handoff (or stuck for days). Once watched, waiting still counts as busy.
-        let newlyWorking = chats.filter { $0.state == .working && !h.chats.contains($0.id) }.map(\.id)
-        if !newlyWorking.isEmpty {
-            h.chats.append(contentsOf: newlyWorking)
+        // Watch every chat that actively works at any point during the handoff, and every chat that
+        // worked this sitting (or just before it) and is now waiting on background work. A chat that
+        // was already only waiting before then isn't picked up: it may have been parked there for days.
+        // Once watched, waiting still counts as busy.
+        let since = (state.sittingStart ?? h.since).addingTimeInterval(-secs(minutes: 5))
+        let newlyBusy = chats.filter { c in
+            guard !h.chats.contains(c.id) else { return false }
+            if c.state == .working { return true }
+            return c.state == .waiting && (state.chatsSeenWorking[c.id] ?? .distantPast) >= since
+        }.map(\.id)
+        if !newlyBusy.isEmpty {
+            h.chats.append(contentsOf: newlyBusy)
             state.handoff = h
             persist()
         }
@@ -191,5 +199,13 @@ extension Engine {
         let quietFor = now.timeIntervalSince(lastAgentBusy)
         let capped = now.timeIntervalSince(h.since) >= secs(minutes: Double(config.handoffMaxHours * 60))
         onKeepAwake?(!capped && quietFor < secs(minutes: 10))
+    }
+
+    /// Note when each chat was last seen working; forget chats not seen working for a day.
+    private func rememberWorking(_ chats: [AgentChat]) {
+        var seen = state.chatsSeenWorking
+        for c in chats where c.state == .working { seen[c.id] = now }
+        seen = seen.filter { now.timeIntervalSince($0.value) < 24 * 3600 }
+        if seen != state.chatsSeenWorking { state.chatsSeenWorking = seen }
     }
 }
