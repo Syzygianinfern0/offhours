@@ -5,7 +5,8 @@ import IOKit.pwr_mgt
 
 /// One agent chat as Harbor last saw it.
 struct AgentChat: Equatable, Identifiable {
-    enum State { case working, needsYou, ready, stopped, unknown }
+    /// `waiting`: the turn ended but background work (shells, monitors, subagents) is still running.
+    enum State { case working, waiting, needsYou, ready, stopped, unknown }
     var id: String
     var name: String
     var host: String
@@ -42,7 +43,8 @@ enum Harbor {
             case ("closed", _), (_, "closed"), (_, "error"): state = .stopped
             case ("unreachable", _), ("checking", _): state = .unknown
             case (_, "attention"): state = .needsYou
-            case (_, "working"), (_, "starting"), (_, "background"): state = .working
+            case (_, "working"), (_, "starting"): state = .working
+            case (_, "background"): state = .waiting
             case (_, "idle"): state = .ready
             default: state = .unknown
             }
@@ -85,7 +87,7 @@ extension Engine {
         if !harborFound { return .noHarbor }
         if agentChats.isEmpty { return .noAgents }
         if agentChats.contains(where: { $0.state == .needsYou }) { return .needsYou }
-        if agentChats.contains(where: { $0.state == .working || $0.state == .unknown }) { return .working }
+        if agentChats.contains(where: { $0.state == .working || $0.state == .waiting || $0.state == .unknown }) { return .working }
         return .ready
     }
 
@@ -172,7 +174,9 @@ extension Engine {
         guard var h = state.handoff else { return }
         harborFound = snap != nil
         let chats = snap?.chats ?? []
-        // Watch every chat that works at any point during the handoff.
+        // Watch every chat that actively works at any point during the handoff. A chat that is only
+        // waiting on background work isn't picked up: it may have been parked there since before the
+        // handoff (or stuck for days). Once watched, waiting still counts as busy.
         let newlyWorking = chats.filter { $0.state == .working && !h.chats.contains($0.id) }.map(\.id)
         if !newlyWorking.isEmpty {
             h.chats.append(contentsOf: newlyWorking)
@@ -182,7 +186,7 @@ extension Engine {
         let watched = h.chats.compactMap { id in chats.first { $0.id == id } }
         if watched != agentChats { agentChats = watched }
 
-        if watched.contains(where: { $0.state == .working }) { lastAgentBusy = now }
+        if watched.contains(where: { $0.state == .working || $0.state == .waiting }) { lastAgentBusy = now }
         // Stay awake while an agent works, and a little after (it may pick up again); never past the cap.
         let quietFor = now.timeIntervalSince(lastAgentBusy)
         let capped = now.timeIntervalSince(h.since) >= secs(minutes: Double(config.handoffMaxHours * 60))

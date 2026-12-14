@@ -73,6 +73,7 @@ struct HandoffView: View {
             case .ready: return ("checkmark.circle.fill", "Ready for you", T.accent)
             case .needsYou: return ("exclamationmark.bubble.fill", "Needs your input", T.warn)
             case .working: return ("ellipsis.circle", "Still working", T.text.opacity(0.5))
+            case .waiting: return ("hourglass", "Waiting on background work", T.text.opacity(0.5))
             case .stopped: return ("stop.circle", "Stopped", T.text.opacity(0.5))
             case .unknown: return ("questionmark.circle", "Can't check right now", T.text.opacity(0.5))
             }
