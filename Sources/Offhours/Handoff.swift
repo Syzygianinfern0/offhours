@@ -35,7 +35,8 @@ enum Harbor {
         let saved = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
         let chats: [AgentChat] = sessions.compactMap { s in
             guard let id = s["id"] as? String,
-                  let launcher = s["launcher"] as? String, launcher == "claude" || launcher == "codex" else { return nil }
+                  // Every agent Harbor runs (Claude Code, Codex, OpenCode, ...); plain terminals aren't agents.
+                  let launcher = s["launcher"] as? String, launcher != "shell" else { return nil }
             let status = s["status"] as? String ?? ""
             let activity = s["activity"] as? String ?? ""
             let state: AgentChat.State
